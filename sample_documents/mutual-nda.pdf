@@ -1,0 +1,86 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Count 2 /Kids [4 0 R 6 0 R] >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+4 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 792 612] /Contents 5 0 R /Resources << /Font << /F1 3 0 R >> >> >>
+endobj
+5 0 obj
+<< /Length 1132 >>
+stream
+BT
+/F1 10 Tf
+36 560 Td
+14 TL
+(SYNTHETIC DEMONSTRATION DOCUMENT. NOT A REAL CONTRACT. FICTIONAL PARTIES ONLY.) Tj
+T* (Contract title: Mutual Non-Disclosure Agreement) Tj
+T* (Contract type: Mutual Non-Disclosure Agreement) Tj
+T* (Contracting parties: Northwind Analytics LLC and Harbor & Pine Legal Ops LLP.) Tj
+T* (Northwind Analytics LLC is the Disclosing Party. Harbor & Pine Legal Ops LLP is the Receiving Party.) Tj
+T* (Effective date: March 1, 2026.) Tj
+T* (Expiry date: March 1, 2028.) Tj
+T* (Contract duration: two \(2\) years from the effective date.) Tj
+T* (Section 1: Purpose) Tj
+T* (The parties will share confidential information to evaluate a fictional analytics partnership.) Tj
+T* (Section 2: Confidentiality obligations) Tj
+T* (The confidentiality obligations are mutual.) Tj
+T* (The confidentiality obligations last for three \(3\) years after termination.) Tj
+T* (Each party shall protect confidential information and shall not disclose it to third parties.) Tj
+T* (Section 3: Exclusions) Tj
+T* (Confidential information does not include information that is public, already known, or independently developed.) Tj
+ET
+endstream
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 792 612] /Contents 7 0 R /Resources << /Font << /F1 3 0 R >> >> >>
+endobj
+7 0 obj
+<< /Length 1284 >>
+stream
+BT
+/F1 10 Tf
+36 560 Td
+14 TL
+(Section 4: Return of materials) Tj
+T* (Upon request, each party shall return or destroy confidential materials.) Tj
+T* (Section 5: Intellectual property ownership) Tj
+T* (Each party retains intellectual property ownership of its own information.) Tj
+T* (Section 6: Liability provisions) Tj
+T* (Liability under this Agreement is unlimited and is not capped.) Tj
+T* (Section 7: Termination conditions) Tj
+T* (Either party may terminate this Agreement on thirty \(30\) days written notice.) Tj
+T* (Section 8: One-sided termination) Tj
+T* (The Disclosing Party may terminate this Agreement immediately for convenience.) Tj
+T* (The Receiving Party may not terminate for convenience.) Tj
+T* (These termination conditions conflict: thirty \(30\) days notice versus immediate termination.) Tj
+T* (Section 9: Governing law) Tj
+T* (The governing law is the State of Delaware.) Tj
+T* (Section 10: Renewal conditions) Tj
+T* (The renewal conditions are that this agreement does not automatically renew.) Tj
+T* (Section 11: Key contractual obligations) Tj
+T* (Key contractual obligations: each party must protect confidential information and return it when asked.) Tj
+T* (Section 12: Notice period) Tj
+T* (The notice period is thirty \(30\) days written notice.) Tj
+ET
+endstream
+endobj
+xref
+0 8
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000121 00000 n 
+0000000191 00000 n 
+0000000317 00000 n 
+0000001501 00000 n 
+0000001627 00000 n 
+trailer << /Size 8 /Root 1 0 R >>
+startxref
+2963
+%%EOF

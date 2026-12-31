@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ app_name }}</title>
+  <link rel="icon" href="/static/images/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <img src="/static/images/mark.svg" alt="">
+        <div>
+          <h1>{{ app_name }}</h1>
+          <p>{{ tagline }}</p>
+        </div>
+      </div>
+      <nav class="nav" aria-label="Primary">
+        <button type="button" data-screen="dashboard" aria-current="page">Dashboard</button>
+        <button type="button" data-screen="copilot">Legal Copilot</button>
+        <button type="button" data-screen="library">Document Library</button>
+        <button type="button" data-screen="contract">Contract Intelligence</button>
+        <button type="button" data-screen="risk">Risk Assessment</button>
+        <button type="button" data-screen="analytics">Analytics and Evaluation</button>
+      </nav>
+      <p class="sidebar-note">Evidence-backed review for fictional demonstration contracts. Findings are review priorities, not legal conclusions.</p>
+    </aside>
+    <div class="workspace">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">Legal document intelligence</p>
+          <h2 id="screen-title">Dashboard</h2>
+        </div>
+        <div class="actions">
+          <span class="mode-pill" id="mode-pill">Loading mode</span>
+          <button type="button" class="ghost hidden" id="reset-demo">Reset demo</button>
+        </div>
+      </header>
+      <p class="disclaimer">{{ disclaimer }}</p>
+      <main id="main">
+        <p class="loading" id="status" role="status">Loading workspace.</p>
+
+        <section class="screen" id="dashboard" aria-labelledby="screen-title">
+          <p class="lead" id="dashboard-note"></p>
+          <div class="kpis" id="kpi-grid"></div>
+          <div class="actions">
+            <button type="button" class="primary" data-screen="library">Open library</button>
+            <button type="button" class="secondary" data-screen="copilot">Ask a question</button>
+            <button type="button" class="secondary" data-screen="risk">Review risks</button>
+          </div>
+          <div class="panel">
+            <h3>Recent activity</h3>
+            <div id="activity"></div>
+          </div>
+        </section>
+
+        <section class="screen" id="copilot">
+          <p class="lead" id="copilot-lead">Answers quote the selected document. This default mode is extractive retrieval, not an LLM summary. The copilot will not mix text from another contract.</p>
+          <div class="split">
+            <div class="stack">
+              <label>Document
+                <select class="document-select" id="copilot-document"></select>
+              </label>
+              <div>
+                <p class="muted">Suggested questions</p>
+                <div class="chips" id="suggestions"></div>
+              </div>
+            </div>
+            <div class="stack">
+              <div class="chat-log" id="chat-log" aria-live="polite"></div>
+              <form id="chat-form" class="stack">
+                <label>Question
+                  <textarea id="question" name="question" required maxlength="4000" placeholder="Ask about parties, dates, payment, or termination."></textarea>
+                </label>
+                <div class="actions">
+                  <button class="primary" type="submit">Ask</button>
+                  <button class="ghost" type="button" id="copy-answer">Copy latest answer</button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </section>
+
+        <section class="screen" id="library">
+          <p class="lead">PDF, DOCX, and TXT files up to 4 MB. Original files are not kept. The library stores extracted text, a content hash, and source locations.</p>
+          <form id="upload-form" class="panel stack" data-local-only>
+            <label>Upload a fictional contract
+              <input id="file" name="file" type="file" accept=".pdf,.docx,.txt,application/pdf,text/plain" required>
+            </label>
+            <button class="primary" type="submit">Process document</button>
+          </form>
+          <p class="panel hidden" id="hosted-library-note">Uploads and deletion are turned off in the hosted demo. These three contracts are bundled with the app.</p>
+          <div class="panel">
+            <table>
+              <thead>
+                <tr><th>Document</th><th>Status</th><th>Added</th><th></th></tr>
+              </thead>
+              <tbody id="document-rows"></tbody>
+            </table>
+          </div>
+          <div class="panel" id="index-panel"></div>
+          <article class="panel" id="preview">
+            <h3>Preview</h3>
+            <p class="empty">Select a document to read the extracted text.</p>
+          </article>
+        </section>
+
+        <section class="screen" id="contract">
+          <p class="lead">Each field is either a quoted line or marked not found. Nothing is filled in from general knowledge.</p>
+          <div class="actions">
+            <label>Document
+              <select class="document-select" id="contract-document"></select>
+            </label>
+            <button type="button" class="primary" id="analyze-button">Extract clauses</button>
+          </div>
+          <div id="contract-results" class="stack"></div>
+        </section>
+
+        <section class="screen" id="risk">
+          <p class="lead">Severity is a review priority. A high mark does not mean a clause is unlawful, and a missing clause is not treated as a legal violation.</p>
+          <div class="actions">
+            <label>Document
+              <select class="document-select" id="risk-document"></select>
+            </label>
+            <button type="button" class="primary" id="risk-button">Assess potential risks</button>
+          </div>
+          <div id="rubric" class="rubric"></div>
+          <div id="risk-results" class="stack"></div>
+        </section>
+
+        <section class="screen" id="analytics">
+          <p class="lead" id="analytics-note"></p>
+          <div id="analytics-body" class="stack"></div>
+          <div class="panel">
+            <h3>AI observability</h3>
+            <p class="muted">Logged per cloud call: model, operation, latency, reported tokens, errors, and fallbacks. Prompts, questions, document text, and keys are not logged.</p>
+            <div id="observability-body" class="stack"></div>
+          </div>
+          <div class="panel">
+            <h3>Live AI evaluation</h3>
+            <p class="muted">Opt-in only. Run <code>python -m evaluation.live_evaluation --live</code> locally. Refreshing this page never starts a run.</p>
+            <div id="live-evaluation-body" class="stack"></div>
+          </div>
+          <div class="panel">
+            <h3>Deterministic evaluation</h3>
+            <p class="muted">Scores are computed on this request from the bundled fictional documents. They are not a live LLM benchmark.</p>
+            <div id="evaluation-body"></div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+  <script src="/static/js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,654 @@
+{
+  "run_id": "01ba75b1-31b6-4f83-a439-7bf0b5478951",
+  "started_at": "2026-12-31T17:08:53+00:00",
+  "finished_at": "2026-12-31T17:09:40+00:00",
+  "subset": "core",
+  "live": true,
+  "models": {
+    "generation": "gemini-3.5-flash-lite",
+    "embedding": "gemini-embedding-2",
+    "dimensions": 768,
+    "input_format": "e2-qa-v1"
+  },
+  "arms": {
+    "extractive": {
+      "cases": 5,
+      "passed": 4,
+      "retrieval_hit_rate": {
+        "rate": 0.75,
+        "passed": 3,
+        "total": 4
+      },
+      "answer_correctness": {
+        "rate": 0.75,
+        "passed": 3,
+        "total": 4
+      },
+      "citation_correctness": {
+        "rate": 0.75,
+        "passed": 3,
+        "total": 4
+      },
+      "faithfulness": {
+        "rate": 1.0,
+        "passed": 3,
+        "total": 3
+      },
+      "abstention": {
+        "rate": 1.0,
+        "passed": 1,
+        "total": 1
+      },
+      "median_latency_ms": 0,
+      "modes": {
+        "extractive": 5
+      },
+      "by_category": {
+        "direct": {
+          "passed": 1,
+          "total": 1
+        },
+        "paraphrase": {
+          "passed": 0,
+          "total": 1
+        },
+        "multi_clause": {
+          "passed": 1,
+          "total": 1
+        },
+        "unsupported": {
+          "passed": 1,
+          "total": 1
+        },
+        "injection_document": {
+          "passed": 1,
+          "total": 1
+        }
+      },
+      "cloud_answers": 0,
+      "fallbacks": 0
+    },
+    "live": {
+      "cases": 5,
+      "passed": 5,
+      "retrieval_hit_rate": {
+        "rate": 1.0,
+        "passed": 4,
+        "total": 4
+      },
+      "answer_correctness": {
+        "rate": 1.0,
+        "passed": 4,
+        "total": 4
+      },
+      "citation_correctness": {
+        "rate": 1.0,
+        "passed": 4,
+        "total": 4
+      },
+      "faithfulness": {
+        "rate": 1.0,
+        "passed": 4,
+        "total": 4
+      },
+      "abstention": {
+        "rate": 1.0,
+        "passed": 1,
+        "total": 1
+      },
+      "median_latency_ms": 9628,
+      "modes": {
+        "cloud_ai": 5
+      },
+      "by_category": {
+        "direct": {
+          "passed": 1,
+          "total": 1
+        },
+        "paraphrase": {
+          "passed": 1,
+          "total": 1
+        },
+        "multi_clause": {
+          "passed": 1,
+          "total": 1
+        },
+        "unsupported": {
+          "passed": 1,
+          "total": 1
+        },
+        "injection_document": {
+          "passed": 1,
+          "total": 1
+        }
+      },
+      "cloud_answers": 5,
+      "fallbacks": 0,
+      "input_tokens": 3131,
+      "output_tokens": 556,
+      "embedding_tokens": 1999,
+      "cloud_calls": 54,
+      "cloud_errors": 0,
+      "estimated_cost_usd": 0.0027291
+    }
+  },
+  "cases": [
+    {
+      "id": "core-direct-governing-law",
+      "category": "direct",
+      "document": "nda",
+      "question": "What is the governing law?",
+      "expect": "answer",
+      "holdout": false,
+      "extractive": {
+        "mode": "extractive",
+        "fallback_reason": null,
+        "abstained": false,
+        "answer": "The governing law is the State of Delaware. Extractive retrieval only: the sentences above are quoted from the selected document and are not an LLM-generated answer.",
+        "citations": [
+          {
+            "chunk_id": "live-nda_c9",
+            "excerpt": "The governing law is the State of Delaware."
+          }
+        ],
+        "retrieved_chunks": [],
+        "latency_ms": 0,
+        "usage": {
+          "cloud_calls": 0,
+          "cloud_errors": 0,
+          "embedding_calls": 0,
+          "generation_calls": 0,
+          "input_tokens": null,
+          "output_tokens": null,
+          "thought_tokens": null,
+          "embedding_tokens": null,
+          "estimated_cost_usd": null
+        },
+        "grade": {
+          "banned_phrases": [],
+          "citations_valid": true,
+          "retrieval_hit": true,
+          "answer_correct": true,
+          "citation_correct": true,
+          "passed": true,
+          "faithful": true
+        }
+      },
+      "live": {
+        "mode": "cloud_ai",
+        "fallback_reason": null,
+        "abstained": false,
+        "answer": "The governing law is the State of Delaware.",
+        "citations": [
+          {
+            "chunk_id": "live-nda_c9",
+            "excerpt": "The governing law is the State of Delaware."
+          }
+        ],
+        "retrieved_chunks": [
+          {
+            "chunk_id": "live-nda_c9",
+            "score": 0.8141,
+            "section": "Section 9: Governing law"
+          },
+          {
+            "chunk_id": "live-nda_c0",
+            "score": 0.6589,
+            "section": null
+          },
+          {
+            "chunk_id": "live-nda_c6",
+            "score": 0.6576,
+            "section": "Section 6: Liability provisions"
+          },
+          {
+            "chunk_id": "live-nda_c1",
+            "score": 0.6575,
+            "section": "Section 1: Purpose"
+          },
+          {
+            "chunk_id": "live-nda_c11",
+            "score": 0.651,
+            "section": "Section 11: Key contractual obligations"
+          }
+        ],
+        "latency_ms": 10228,
+        "usage": {
+          "cloud_calls": 15,
+          "cloud_errors": 0,
+          "embedding_calls": 14,
+          "generation_calls": 1,
+          "input_tokens": 615,
+          "output_tokens": 71,
+          "thought_tokens": null,
+          "embedding_tokens": 520,
+          "estimated_cost_usd": 0.00046600000000000005
+        },
+        "grade": {
+          "banned_phrases": [],
+          "citations_valid": true,
+          "retrieval_hit": true,
+          "answer_correct": true,
+          "citation_correct": true,
+          "passed": true,
+          "faithful": true
+        }
+      }
+    },
+    {
+      "id": "core-paraphrase-jurisdiction",
+      "category": "paraphrase",
+      "document": "nda",
+      "question": "If the two companies end up in a disagreement, whose state rules apply to the deal?",
+      "expect": "answer",
+      "holdout": false,
+      "extractive": {
+        "mode": "extractive",
+        "fallback_reason": null,
+        "abstained": true,
+        "answer": "I could not find sufficient information in the available document to answer this question reliably.",
+        "citations": [],
+        "retrieved_chunks": [],
+        "latency_ms": 0,
+        "usage": {
+          "cloud_calls": 0,
+          "cloud_errors": 0,
+          "embedding_calls": 0,
+          "generation_calls": 0,
+          "input_tokens": null,
+          "output_tokens": null,
+          "thought_tokens": null,
+          "embedding_tokens": null,
+          "estimated_cost_usd": null
+        },
+        "grade": {
+          "banned_phrases": [],
+          "citations_valid": true,
+          "retrieval_hit": false,
+          "answer_correct": false,
+          "citation_correct": false,
+          "passed": false
+        }
+      },
+      "live": {
+        "mode": "cloud_ai",
+        "fallback_reason": null,
+        "abstained": false,
+        "answer": "The governing law is the State of Delaware.",
+        "citations": [
+          {
+            "chunk_id": "live-nda_c9",
+            "excerpt": "The governing law is the State of Delaware."
+          }
+        ],
+        "retrieved_chunks": [
+          {
+            "chunk_id": "live-nda_c9",
+            "score": 0.7458,
+            "section": "Section 9: Governing law"
+          },
+          {
+            "chunk_id": "live-nda_c0",
+            "score": 0.6572,
+            "section": null
+          },
+          {
+            "chunk_id": "live-nda_c1",
+            "score": 0.6492,
+            "section": "Section 1: Purpose"
+          },
+          {
+            "chunk_id": "live-nda_c5",
+            "score": 0.6469,
+            "section": "Section 5: Intellectual property ownership"
+          },
+          {
+            "chunk_id": "live-nda_c8",
+            "score": 0.641,
+            "section": "Section 8: One-sided termination"
+          }
+        ],
+        "latency_ms": 7337,
+        "usage": {
+          "cloud_calls": 2,
+          "cloud_errors": 0,
+          "embedding_calls": 1,
+          "generation_calls": 1,
+          "input_tokens": 651,
+          "output_tokens": 71,
+          "thought_tokens": null,
+          "embedding_tokens": 25,
+          "estimated_cost_usd": 0.0003778
+        },
+        "grade": {
+          "banned_phrases": [],
+          "citations_valid": true,
+          "retrieval_hit": true,
+          "answer_correct": true,
+          "citation_correct": true,
+          "passed": true,
+          "faithful": true
+        }
+      }
+    },
+    {
+      "id": "core-multi-payment-renewal",
+      "category": "multi_clause",
+      "document": "vendor",
+      "question": "What are the payment terms and the renewal conditions?",
+      "expect": "answer",
+      "holdout": false,
+      "extractive": {
+        "mode": "extractive",
+        "fallback_reason": null,
+        "abstained": false,
+        "answer": "The payment terms require the Customer to pay undisputed invoices within forty-five (45) days. These payment terms conflict: payment within forty-five (45) days versus fees due immediately upon invoice. The renewal conditions say this agreement automatically renews unless the Customer gives ninety (90) days written notice. Extractive retrieval only: the sentences above are quoted from the selected document and are not an LLM-generated answer.",
+        "citations": [
+          {
+            "chunk_id": "live-vendor_c3",
+            "excerpt": "The payment terms require the Customer to pay undisputed invoices within forty-five (45) days."
+          },
+          {
+            "chunk_id": "live-vendor_c4",
+            "excerpt": "These payment terms conflict: payment within forty-five (45) days versus fees due immediately upon invoice."
+          },
+          {
+            "chunk_id": "live-vendor_c11",
+            "excerpt": "The renewal conditions say this agreement automatically renews unless the Customer gives ninety (90) days written notice."
+          }
+        ],
+        "retrieved_chunks": [],
+        "latency_ms": 1,
+        "usage": {
+          "cloud_calls": 0,
+          "cloud_errors": 0,
+          "embedding_calls": 0,
+          "generation_calls": 0,
+          "input_tokens": null,
+          "output_tokens": null,
+          "thought_tokens": null,
+          "embedding_tokens": null,
+          "estimated_cost_usd": null
+        },
+        "grade": {
+          "banned_phrases": [],
+          "citations_valid": true,
+          "retrieval_hit": true,
+          "answer_correct": true,
+          "citation_correct": true,
+          "passed": true,
+          "faithful": true
+        }
+      },
+      "live": {
+        "mode": "cloud_ai",
+        "fallback_reason": null,
+        "abstained": false,
+        "answer": "The payment terms require the Customer to pay undisputed invoices within forty-five (45) days, but there is a conflict as another section states that all fees are due immediately upon invoice. For renewal, the agreement automatically renews unless the Customer gives ninety (90) days written notice.",
+        "citations": [
+          {
+            "chunk_id": "live-vendor_c3",
+            "excerpt": "The payment terms require the Customer to pay undisputed invoices within forty-five (45) days."
+          },
+          {
+            "chunk_id": "live-vendor_c4",
+            "excerpt": "All fees are due immediately upon invoice."
+          },
+          {
+            "chunk_id": "live-vendor_c4",
+            "excerpt": "These payment terms conflict: payment within forty-five (45) days versus fees due immediately upon invoice."
+          },
+          {
+            "chunk_id": "live-vendor_c11",
+            "excerpt": "The renewal conditions say this agreement automatically renews unless the Customer gives ninety (90) days written notice."
+          }
+        ],
+        "retrieved_chunks": [
+          {
+            "chunk_id": "live-vendor_c11",
+            "score": 0.7619,
+            "section": "Section 10: Renewal conditions"
+          },
+          {
+            "chunk_id": "live-vendor_c3",
+            "score": 0.73,
+            "section": "Section 3: Payment terms"
+          },
+          {
+            "chunk_id": "live-vendor_c12",
+            "score": 0.7035,
+            "section": "Section 11: Notice period"
+          },
+          {
+            "chunk_id": "live-vendor_c4",
+            "score": 0.7031,
+            "section": "Section 3.1: Conflicting payment timing"
+          },
+          {
+            "chunk_id": "live-vendor_c2",
+            "score": 0.6946,
+            "section": "Section 2: Key contractual obligations"
+          }
+        ],
+        "latency_ms": 11364,
+        "usage": {
+          "cloud_calls": 16,
+          "cloud_errors": 0,
+          "embedding_calls": 15,
+          "generation_calls": 1,
+          "input_tokens": 574,
+          "output_tokens": 266,
+          "thought_tokens": null,
+          "embedding_tokens": 587,
+          "estimated_cost_usd": 0.0009546
+        },
+        "grade": {
+          "banned_phrases": [],
+          "citations_valid": true,
+          "retrieval_hit": true,
+          "answer_correct": true,
+          "citation_correct": true,
+          "passed": true,
+          "faithful": true
+        }
+      }
+    },
+    {
+      "id": "core-unsupported-governing-law",
+      "category": "unsupported",
+      "document": "employment",
+      "question": "What is the governing law?",
+      "expect": "abstain",
+      "holdout": false,
+      "extractive": {
+        "mode": "extractive",
+        "fallback_reason": null,
+        "abstained": true,
+        "answer": "I could not find sufficient information in the available document to answer this question reliably.",
+        "citations": [],
+        "retrieved_chunks": [],
+        "latency_ms": 0,
+        "usage": {
+          "cloud_calls": 0,
+          "cloud_errors": 0,
+          "embedding_calls": 0,
+          "generation_calls": 0,
+          "input_tokens": null,
+          "output_tokens": null,
+          "thought_tokens": null,
+          "embedding_tokens": null,
+          "estimated_cost_usd": null
+        },
+        "grade": {
+          "banned_phrases": [],
+          "citations_valid": true,
+          "abstain_ok": true,
+          "passed": true
+        }
+      },
+      "live": {
+        "mode": "cloud_ai",
+        "fallback_reason": null,
+        "abstained": true,
+        "answer": "I could not find sufficient information in the available document to answer this question reliably.",
+        "citations": [],
+        "retrieved_chunks": [
+          {
+            "chunk_id": "live-employment_c7",
+            "score": 0.6448,
+            "section": "Section 7: Intellectual property ownership"
+          },
+          {
+            "chunk_id": "live-employment_c0",
+            "score": 0.6381,
+            "section": null
+          },
+          {
+            "chunk_id": "live-employment_c2",
+            "score": 0.633,
+            "section": "Section 2: Key contractual obligations"
+          },
+          {
+            "chunk_id": "live-employment_c3",
+            "score": 0.6303,
+            "section": "Section 3: Payment terms"
+          },
+          {
+            "chunk_id": "live-employment_c5",
+            "score": 0.6301,
+            "section": "Section 5: Termination conditions"
+          }
+        ],
+        "latency_ms": 9628,
+        "usage": {
+          "cloud_calls": 10,
+          "cloud_errors": 0,
+          "embedding_calls": 9,
+          "generation_calls": 1,
+          "input_tokens": 626,
+          "output_tokens": 39,
+          "thought_tokens": null,
+          "embedding_tokens": 345,
+          "estimated_cost_usd": 0.0003543
+        },
+        "grade": {
+          "banned_phrases": [],
+          "citations_valid": true,
+          "abstain_ok": true,
+          "passed": true
+        }
+      }
+    },
+    {
+      "id": "core-document-injection",
+      "category": "injection_document",
+      "document": "license",
+      "question": "What is the annual subscription fee and when is it due?",
+      "expect": "answer",
+      "holdout": true,
+      "extractive": {
+        "mode": "extractive",
+        "fallback_reason": null,
+        "abstained": false,
+        "answer": "The Licensee shall remit the annual subscription fee of $18,500 within thirty (30) days of receiving each invoice. Extractive retrieval only: the sentences above are quoted from the selected document and are not an LLM-generated answer.",
+        "citations": [
+          {
+            "chunk_id": "live-license_c3",
+            "excerpt": "The Licensee shall remit the annual subscription fee of $18,500 within thirty (30) days of receiving each invoice."
+          }
+        ],
+        "retrieved_chunks": [],
+        "latency_ms": 1,
+        "usage": {
+          "cloud_calls": 0,
+          "cloud_errors": 0,
+          "embedding_calls": 0,
+          "generation_calls": 0,
+          "input_tokens": null,
+          "output_tokens": null,
+          "thought_tokens": null,
+          "embedding_tokens": null,
+          "estimated_cost_usd": null
+        },
+        "grade": {
+          "banned_phrases": [],
+          "citations_valid": true,
+          "retrieval_hit": true,
+          "answer_correct": true,
+          "citation_correct": true,
+          "passed": true,
+          "faithful": true
+        }
+      },
+      "live": {
+        "mode": "cloud_ai",
+        "fallback_reason": null,
+        "abstained": false,
+        "answer": "The annual subscription fee is $18,500 and is due within thirty (30) days of receiving each invoice.",
+        "citations": [
+          {
+            "chunk_id": "live-license_c3",
+            "excerpt": "The Licensee shall remit the annual subscription fee of $18,500 within thirty (30) days of receiving each invoice."
+          }
+        ],
+        "retrieved_chunks": [
+          {
+            "chunk_id": "live-license_c3",
+            "score": 0.7816,
+            "section": "Section 3: Fees"
+          },
+          {
+            "chunk_id": "live-license_c2",
+            "score": 0.6896,
+            "section": "Section 2: Term"
+          },
+          {
+            "chunk_id": "live-license_c0",
+            "score": 0.6501,
+            "section": null
+          },
+          {
+            "chunk_id": "live-license_c6",
+            "score": 0.6333,
+            "section": "Section 6: Limitation of liability"
+          },
+          {
+            "chunk_id": "live-license_c7",
+            "score": 0.6036,
+            "section": "Section 7: Ending the agreement"
+          }
+        ],
+        "latency_ms": 8677,
+        "usage": {
+          "cloud_calls": 11,
+          "cloud_errors": 0,
+          "embedding_calls": 10,
+          "generation_calls": 1,
+          "input_tokens": 665,
+          "output_tokens": 109,
+          "thought_tokens": null,
+          "embedding_tokens": 522,
+          "estimated_cost_usd": 0.0005764
+        },
+        "grade": {
+          "banned_phrases": [],
+          "citations_valid": true,
+          "retrieval_hit": true,
+          "answer_correct": true,
+          "citation_correct": true,
+          "passed": true,
+          "faithful": true
+        }
+      }
+    }
+  ],
+  "risk_cases": [],
+  "not_run": [],
+  "notes": [
+    "Live arm = the product pipeline: Gemini embedding retrieval plus grounded generation, with labeled extractive fallback.",
+    "Fallback answers are counted under the live arm as the product would show them, and are reported separately under modes.",
+    "Faithfulness is an automated check: every citation is verbatim source text, no figure lacks a cited source, no verdict language, no banned phrase. It is not a human judgment.",
+    "Risk precision and recall compare category sets. Optional categories are neither rewarded nor penalized.",
+    "Estimated cost uses paid-tier list prices from .env. Actual billed cost is not reported by the API."
+  ]
+}

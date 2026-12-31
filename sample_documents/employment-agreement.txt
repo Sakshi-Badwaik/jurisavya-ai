@@ -1,0 +1,24 @@
+SYNTHETIC DEMONSTRATION DOCUMENT. NOT A REAL CONTRACT. FICTIONAL PARTIES ONLY.
+Contract title: Employment Agreement
+Contract type: Employment Agreement
+Contracting parties: Example Retail Group and Alex Morgan.
+Example Retail Group is the Employer. Alex Morgan is the Employee.
+Effective date: June 1, 2026.
+Contract duration: at-will employment with no fixed term.
+Section 1: Role
+The Employee will serve as Operations Coordinator.
+Section 2: Key contractual obligations
+The Employee shall perform assigned duties and devote full business time to the Employer.
+Section 3: Payment terms
+The payment terms are an annual salary of $92,000 paid biweekly.
+Section 4: Confidentiality obligations
+The confidentiality obligations prohibit disclosure during employment and for two (2) years after it ends.
+Section 5: Termination conditions
+The Employer may terminate this Agreement immediately without notice.
+The Employee must give thirty (30) days written notice before resigning.
+Section 6: Notice period
+The notice period is thirty (30) days for the Employee and none for the Employer.
+Section 7: Intellectual property ownership
+The Employee retains ownership of all inventions conceived during employment.
+All work product created during employment is a work made for hire and is owned by the Employer.
+These intellectual property clauses conflict.

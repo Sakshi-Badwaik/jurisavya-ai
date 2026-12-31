@@ -1,0 +1,43 @@
+"""Legal copilot routes."""
+
+from pydantic import BaseModel, Field
+from fastapi import APIRouter, Depends
+
+from routes.deps import get_ctx
+from services.chat_service import ask, clean_id
+from services.errors import DocumentNotFound
+from services.retrieval import lexical_answer
+
+router = APIRouter(prefix="/api", tags=["chat"])
+
+
+class ChatRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=4000)
+    document_id: str
+    conversation_id: str | None = None
+
+
+class SearchRequest(BaseModel):
+    query: str = Field(min_length=1, max_length=4000)
+    document_id: str
+
+
+@router.post("/chat")
+def chat(body: ChatRequest, ctx=Depends(get_ctx)):
+    return ask(ctx, body.question, body.document_id, body.conversation_id)
+
+
+@router.post("/search")
+def search(body: SearchRequest, ctx=Depends(get_ctx)):
+    document_id = clean_id(body.document_id)
+    document = ctx.repo.get_document(document_id)
+    if document is None:
+        raise DocumentNotFound()
+    result = lexical_answer(body.query, ctx.repo.get_chunks(document_id), ctx.settings.top_k)
+    return {
+        "document_id": document_id,
+        "retrieval": "lexical",
+        "abstained": result["abstained"],
+        "matches": result["citations"],
+        "note": "Lexical overlap search. This is not semantic retrieval.",
+    }

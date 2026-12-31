@@ -1,0 +1,826 @@
+const titles = {
+  dashboard: "Dashboard",
+  copilot: "Legal Copilot",
+  library: "Document Library",
+  contract: "Contract Intelligence",
+  risk: "Risk Assessment",
+  analytics: "Analytics and Evaluation",
+};
+
+const state = {
+  config: null,
+  documents: [],
+  selectedId: "",
+  messages: [],
+  conversationId: null,
+  latestAnswer: "",
+  answerMeta: {},
+};
+
+const MODE_TEXT = {
+  cloud_ai: "Cloud AI answer",
+  extractive: "Extractive quote · not LLM-generated",
+  extractive_fallback: "Extractive fallback · cloud AI did not produce a verified answer",
+  guardrail: "Local guardrail · not sent to a model",
+};
+
+const statusNode = document.querySelector("#status");
+
+function emptySession() {
+  return {
+    questions: 0,
+    answered: 0,
+    insufficient: 0,
+    latencies: [],
+    positive: 0,
+    negative: 0,
+    contracts: 0,
+    risks: 0,
+    severity: { High: 0, Medium: 0, Low: 0 },
+    activity: [],
+  };
+}
+
+function loadSession() {
+  try {
+    return { ...emptySession(), ...JSON.parse(sessionStorage.getItem("jurisavya.session.v1") || "{}") };
+  } catch (_error) {
+    return emptySession();
+  }
+}
+
+function saveSession(session) {
+  sessionStorage.setItem("jurisavya.session.v1", JSON.stringify(session));
+}
+
+function setStatus(message, isError = false) {
+  statusNode.textContent = message || "";
+  statusNode.className = message ? (isError ? "error" : "loading") : "hidden";
+}
+
+async function api(path, options) {
+  const response = await fetch(path, options);
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const detail = data.detail;
+    throw new Error(typeof detail === "string" ? detail : "The request could not be completed.");
+  }
+  return data;
+}
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text != null) node.textContent = text;
+  return node;
+}
+
+function clear(node) {
+  node.replaceChildren();
+}
+
+function show(screen) {
+  document.querySelectorAll(".screen").forEach((section) => {
+    section.classList.toggle("active", section.id === screen);
+  });
+  document.querySelectorAll(".nav button").forEach((button) => {
+    if (button.dataset.screen === screen) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  });
+  document.querySelector("#screen-title").textContent = titles[screen];
+  if (screen === "dashboard") renderDashboard();
+  if (screen === "analytics") renderAnalytics();
+  if (screen === "library") {
+    renderLibrary();
+    renderIndex();
+  }
+  if (screen === "copilot") renderChat();
+}
+
+function modeLabel(config) {
+  if (config.mode === "hosted") return "Hosted demo · session metrics only";
+  if (config.ai_enabled) return `Local · cloud AI (${config.model}, ${config.embedding_model})`;
+  return "Local · extractive retrieval";
+}
+
+function formatWhen(value) {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleString();
+}
+
+function formatNumber(value, suffix = "") {
+  if (value == null || Number.isNaN(value)) return "Not enough data";
+  if (typeof value === "number") return `${Math.round(value)}${suffix}`;
+  return String(value);
+}
+
+async function refreshDocuments() {
+  const payload = await api("/api/documents");
+  state.documents = payload.documents;
+  if (!state.documents.some((document) => document.id === state.selectedId)) {
+    state.selectedId = state.documents[0] ? state.documents[0].id : "";
+  }
+  document.querySelectorAll(".document-select").forEach((select) => {
+    const current = state.selectedId;
+    clear(select);
+    if (!state.documents.length) {
+      select.append(new Option("No documents", ""));
+      return;
+    }
+    state.documents.forEach((document) => {
+      const label = document.synthetic ? `${document.filename} (sample)` : document.filename;
+      select.append(new Option(label, document.id));
+    });
+    select.value = current;
+  });
+  renderLibrary();
+}
+
+function selectedDocument() {
+  return state.documents.find((document) => document.id === state.selectedId) || null;
+}
+
+function renderDashboardFromUsage(usage, note, scopeLabel) {
+  document.querySelector("#dashboard-note").textContent = note;
+  const cards = [
+    ["Documents processed", usage.documents_processed],
+    ["Contracts reviewed", usage.contracts_reviewed],
+    ["Potential risks", usage.risks_identified],
+    ["Questions asked", usage.questions_asked],
+    ["Average latency", formatNumber(usage.average_latency_ms, " ms")],
+    ["Helpful feedback", usage.positive_feedback],
+  ];
+  const grid = document.querySelector("#kpi-grid");
+  clear(grid);
+  cards.forEach(([label, value]) => {
+    const card = el("article", "card");
+    card.append(el("span", null, label), el("strong", null, value == null ? "Not enough data" : String(value)));
+    grid.append(card);
+  });
+  const activity = document.querySelector("#activity");
+  clear(activity);
+  const items = usage.recent_activity || [];
+  if (!items.length) {
+    activity.append(el("p", "empty", "No activity yet. Process a document or ask a question and the count will appear here."));
+    return;
+  }
+  items.forEach((item) => {
+    const row = el("p");
+    row.append(el("strong", null, item.label), el("span", "muted", ` · ${item.detail || ""} · ${formatWhen(item.created_at)}`));
+    activity.append(row);
+  });
+  const scope = el("p", "muted", scopeLabel);
+  activity.prepend(scope);
+}
+
+function renderSessionDashboard(sampleCount) {
+  const session = loadSession();
+  const average = session.latencies.length
+    ? session.latencies.reduce((sum, value) => sum + value, 0) / session.latencies.length
+    : null;
+  renderDashboardFromUsage(
+    {
+      documents_processed: sampleCount,
+      contracts_reviewed: session.contracts,
+      risks_identified: session.risks,
+      questions_asked: session.questions,
+      average_latency_ms: average,
+      positive_feedback: session.positive,
+      recent_activity: session.activity,
+    },
+    "These figures combine the three bundled contracts with activity stored only in this browser tab. They are not customer analytics.",
+    "Session-only activity. Reset demo clears this tab.",
+  );
+}
+
+async function renderDashboard() {
+  setStatus("Loading dashboard.");
+  try {
+    const payload = await api("/api/dashboard");
+    if (payload.metrics_scope === "session") renderSessionDashboard(payload.sample_documents);
+    else renderDashboardFromUsage(payload.usage, payload.note, "Counted from the local database.");
+    setStatus("");
+  } catch (error) {
+    setStatus(error.message, true);
+  }
+}
+
+function renderChat() {
+  const log = document.querySelector("#chat-log");
+  clear(log);
+  if (!state.messages.length) {
+    log.append(el("p", "empty", "Ask a question about the selected document. If the text does not support an answer, the copilot will say so."));
+    return;
+  }
+  state.messages.forEach((message) => {
+    const bubble = el("article", `message ${message.role}`);
+    const meta = message.role === "assistant" ? state.answerMeta[message.id] : null;
+    const mode = message.mode_label || (meta && meta.mode_label) || (message.retrieval === "semantic" ? "cloud_ai" : "extractive");
+    const label = message.role === "assistant" ? MODE_TEXT[mode] || mode : "You";
+    const header = el("p", "meta", label);
+    if (message.role === "assistant") header.append(el("span", `mode-tag ${mode}`, mode.replace("_", " ")));
+    bubble.append(header);
+    bubble.append(el("p", null, message.content));
+    if (meta) bubble.append(answerDetails(meta));
+    if (message.role === "assistant" && message.citations) {
+      message.citations.forEach((citation) => bubble.append(citationCard(citation)));
+      if (message.id) bubble.append(feedbackRow(message.id));
+    }
+    log.append(bubble);
+  });
+}
+
+function answerDetails(meta) {
+  const box = el("div", "answer-details");
+  const lines = [];
+  if (meta.mode_label === "cloud_ai") {
+    lines.push(`Generated by ${meta.generation_model} from ${meta.retrieved_chunks.length} chunks retrieved by ${meta.embedding_model} cosine similarity.`);
+    lines.push(`Retrieved: ${meta.retrieved_chunks.map((item) => `${item.chunk_id.split("_").pop()} (${item.score})`).join(", ")}`);
+  } else if (meta.mode_label === "extractive_fallback") {
+    lines.push(`Cloud AI was not used for this answer: ${meta.fallback_reason}`);
+  } else if (meta.mode_label === "guardrail") {
+    lines.push("The question tried to override the assistant's instructions, so it was refused locally.");
+  } else {
+    lines.push("Lexical retrieval quoted matching sentences. No model generated this text.");
+  }
+  const usage = meta.ai_usage || {};
+  if (usage.cloud_calls) {
+    const tokens = usage.input_tokens == null ? "not reported" : `${usage.input_tokens} in / ${usage.output_tokens} out`;
+    const cost = meta.estimated_cost_usd == null ? "unknown" : `$${meta.estimated_cost_usd.toFixed(6)} paid-tier equivalent`;
+    lines.push(`${usage.cloud_calls} cloud calls (${usage.embedding_calls} embedding, ${usage.generation_calls} generation). Tokens: ${tokens}. Estimated cost: ${cost}. Billed cost: not reported by the API.`);
+  }
+  lines.push(`Latency ${meta.latency_ms} ms.`);
+  lines.forEach((line) => box.append(el("p", "muted", line)));
+  return box;
+}
+
+function citationCard(citation) {
+  const card = el("aside", "evidence");
+  card.append(el("p", "meta", citation.location || "Source"));
+  card.append(el("p", null, citation.excerpt || ""));
+  card.append(el("p", "muted", citation.filename || ""));
+  return card;
+}
+
+function feedbackRow(messageId) {
+  const row = el("div", "actions");
+  ["positive", "negative"].forEach((rating) => {
+    const button = el("button", "ghost", rating === "positive" ? "Helpful" : "Not helpful");
+    button.type = "button";
+    button.addEventListener("click", () => sendFeedback(messageId, rating));
+    row.append(button);
+  });
+  return row;
+}
+
+async function sendFeedback(messageId, rating) {
+  try {
+    await api("/api/feedback", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ rating, message_id: messageId, document_id: state.selectedId }),
+    });
+    if (state.config.mode === "hosted") {
+      const session = loadSession();
+      session[rating] += 1;
+      saveSession(session);
+    }
+    setStatus(rating === "positive" ? "Recorded helpful feedback." : "Recorded feedback that this answer was not helpful.");
+  } catch (error) {
+    setStatus(error.message, true);
+  }
+}
+
+async function askQuestion(question) {
+  if (!state.selectedId) {
+    setStatus("Select a document before asking a question.", true);
+    return;
+  }
+  setStatus("Looking through the selected document.");
+  const button = document.querySelector("#chat-form button[type=submit]");
+  button.disabled = true;
+  try {
+    const payload = await api("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        question,
+        document_id: state.selectedId,
+        conversation_id: state.conversationId,
+      }),
+    });
+    state.latestAnswer = payload.answer;
+    state.conversationId = payload.conversation_id;
+    state.answerMeta[payload.message_id] = payload;
+    if (payload.persisted && payload.messages) state.messages = payload.messages;
+    else state.messages = state.messages.concat(payload.messages || []);
+    if (state.config.mode === "hosted") {
+      const session = loadSession();
+      session.questions += 1;
+      session[payload.abstained ? "insufficient" : "answered"] += 1;
+      session.latencies.push(payload.latency_ms || 0);
+      session.activity.unshift({ label: question, detail: payload.abstained ? "insufficient" : "answered", created_at: new Date().toISOString() });
+      session.activity = session.activity.slice(0, 8);
+      saveSession(session);
+    }
+    const fallback = payload.fallback_reason ? ` Cloud AI did not produce a verified answer (${payload.fallback_reason}). Showing the extractive answer instead.` : "";
+    setStatus(`${MODE_TEXT[payload.mode_label] || payload.mode_label} in ${payload.latency_ms} ms.${fallback}`, Boolean(payload.fallback_reason));
+    renderChat();
+  } catch (error) {
+    setStatus(error.message, true);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function renderLibrary() {
+  const body = document.querySelector("#document-rows");
+  clear(body);
+  if (!state.documents.length) {
+    const row = document.createElement("tr");
+    const cell = el("td", null, "No documents yet. Upload a fictional PDF, DOCX, or TXT file.");
+    cell.colSpan = 4;
+    row.append(cell);
+    body.append(row);
+    return;
+  }
+  state.documents.forEach((item) => {
+    const row = document.createElement("tr");
+    const name = el("td");
+    name.append(el("strong", null, item.filename));
+    if (item.synthetic) name.append(el("span", "badge sample", " Sample"));
+    const status = el("td");
+    status.append(el("span", "badge", item.status || "processed"));
+    const when = el("td", null, item.source === "bundle" ? "Bundled sample" : formatWhen(item.created_at));
+    const actions = el("td");
+    const view = el("button", "text-button", "Preview");
+    view.type = "button";
+    view.addEventListener("click", () => previewDocument(item.id));
+    actions.append(view);
+    if (state.config.uploads_enabled) {
+      const remove = el("button", "text-button", "Delete");
+      remove.type = "button";
+      remove.addEventListener("click", () => deleteDocument(item.id, item.filename));
+      actions.append(remove);
+    }
+    row.append(name, status, when, actions);
+    body.append(row);
+  });
+}
+
+const INDEX_TEXT = {
+  indexed: "Indexed",
+  partial: "Partly indexed",
+  not_indexed: "Not indexed",
+  disabled: "Cloud AI off",
+};
+
+async function renderIndex() {
+  const host = document.querySelector("#index-panel");
+  if (!host) return;
+  clear(host);
+  host.append(el("h3", null, "Semantic index"));
+  try {
+    const payload = await api("/api/index");
+    const profile = payload.profile;
+    host.append(el("p", "muted", payload.ai_enabled
+      ? `${profile.model}, ${profile.dimensions} dimensions, input format ${profile.input_format}. ${payload.note}`
+      : "Cloud AI is off, so questions use lexical extractive retrieval and nothing is embedded."));
+    const table = document.createElement("table");
+    const head = document.createElement("thead");
+    const headRow = document.createElement("tr");
+    ["Document", "Index", "Chunks", ""].forEach((label) => headRow.append(el("th", null, label)));
+    head.append(headRow);
+    const body = document.createElement("tbody");
+    payload.documents.forEach((item) => {
+      const row = document.createElement("tr");
+      const status = el("td");
+      status.append(el("span", `badge index-${item.status}`, INDEX_TEXT[item.status] || item.status));
+      if (item.stale_vectors) status.append(el("span", "muted", ` ${item.stale_vectors} stale vectors`));
+      const actions = el("td");
+      if (payload.ai_enabled && state.config.uploads_enabled) {
+        const build = el("button", "text-button", item.status === "indexed" ? "Re-index" : "Build index");
+        build.type = "button";
+        build.addEventListener("click", () => indexDocument(item.document_id, item.status === "indexed"));
+        actions.append(build);
+      }
+      row.append(el("td", null, item.filename), status, el("td", null, `${item.indexed_chunks} of ${item.chunks}`), actions);
+      body.append(row);
+    });
+    table.append(head, body);
+    host.append(table);
+  } catch (error) {
+    host.append(el("p", "error", error.message));
+  }
+}
+
+async function indexDocument(id, force) {
+  if (force && !window.confirm("Re-embed every chunk of this document? The current index stays in place until the new one is complete.")) return;
+  setStatus(force ? "Re-indexing. Each chunk is sent to the embedding model once." : "Indexing missing chunks.");
+  try {
+    const result = await api(`/api/documents/${id}/index${force ? "?force=true" : ""}`, { method: "POST" });
+    if (result.error) setStatus(`Indexing stopped: ${result.error} ${result.indexed_chunks} of ${result.chunks} chunks are indexed.`, true);
+    else setStatus(`Indexed ${result.indexed_chunks} of ${result.chunks} chunks. ${result.embedded_now} embedded now.`);
+  } catch (error) {
+    setStatus(error.message, true);
+  }
+  renderIndex();
+}
+
+async function previewDocument(id) {
+  state.selectedId = id;
+  document.querySelectorAll(".document-select").forEach((select) => { select.value = id; });
+  setStatus("Loading preview.");
+  try {
+    const payload = await api(`/api/documents/${id}`);
+    const preview = document.querySelector("#preview");
+    clear(preview);
+    preview.append(el("h3", null, payload.document.filename));
+    preview.append(el("p", "muted", `${payload.chunks.length} sections · ${payload.document.byte_size} bytes`));
+    preview.append(el("pre", null, payload.document.text || payload.document.preview || ""));
+    const suggestions = document.querySelector("#suggestions");
+    clear(suggestions);
+    (payload.suggested_questions || []).forEach((question) => {
+      const button = el("button", "ghost", question);
+      button.type = "button";
+      button.addEventListener("click", () => {
+        document.querySelector("#question").value = question;
+        show("copilot");
+      });
+      suggestions.append(button);
+    });
+    setStatus("");
+  } catch (error) {
+    setStatus(error.message, true);
+  }
+}
+
+async function deleteDocument(id, filename) {
+  if (!window.confirm(`Delete ${filename} and its extracted text?`)) return;
+  try {
+    await api(`/api/documents/${id}`, { method: "DELETE" });
+    if (state.selectedId === id) {
+      state.selectedId = "";
+      state.messages = [];
+      state.conversationId = null;
+    }
+    await refreshDocuments();
+    setStatus("Document deleted. Related excerpts can no longer be retrieved.");
+  } catch (error) {
+    setStatus(error.message, true);
+  }
+}
+
+const ANALYSIS_MODE = {
+  cloud_ai: "Cloud AI review, verified against the source text",
+  rule_based: "Rule-based extraction · not LLM-generated",
+  rule_based_fallback: "Rule-based fallback · cloud AI did not produce a verified review",
+};
+
+function renderFields(analysis) {
+  const host = document.querySelector("#contract-results");
+  clear(host);
+  const mode = el("p", "meta");
+  mode.append(el("span", `mode-tag ${analysis.mode}`, ANALYSIS_MODE[analysis.mode] || analysis.mode));
+  if (analysis.generation_model) mode.append(el("span", "muted", ` ${analysis.generation_model}`));
+  host.append(mode);
+  host.append(el("p", "muted", analysis.limitations || ""));
+  if (analysis.fallback_reason) host.append(el("p", "error", `Cloud review failed: ${analysis.fallback_reason}`));
+  if (analysis.rejected_count) {
+    host.append(el("p", "muted", `${analysis.rejected_count} model items were discarded because their evidence did not check out.`));
+  }
+  if (analysis.summary && analysis.summary.length) {
+    const card = el("article", "field");
+    card.append(el("h3", null, "Summary"));
+    analysis.summary.forEach((item) => {
+      card.append(el("p", null, item.point));
+      (item.citations || []).forEach((citation) => card.append(citationCard(citation)));
+    });
+    card.append(el("p", "muted", "Each point is model-written and tied to quoted text. Human review is required."));
+    host.append(card);
+  }
+  analysis.fields.forEach((field) => {
+    const card = el("article", "field");
+    const title = el("h3");
+    title.append(el("span", null, field.label + " "), el("span", `status ${field.status}`, field.status === "not_found" ? "Not found" : "Extracted"));
+    card.append(title);
+    card.append(el("p", null, field.value || "Not found in the document."));
+    (field.excerpts || []).forEach((excerpt) => card.append(citationCard(excerpt)));
+    card.append(el("p", "muted", "Human review is required before this field is relied on."));
+    host.append(card);
+  });
+}
+
+function renderRisks(payload) {
+  const rubric = document.querySelector("#rubric");
+  clear(rubric);
+  (payload.rubric || []).forEach((item) => {
+    const card = el("article", "panel");
+    card.append(el("span", `severity ${item.severity}`, item.severity), el("p", null, item.meaning));
+    rubric.append(card);
+  });
+  const host = document.querySelector("#risk-results");
+  clear(host);
+  const mode = el("p", "meta");
+  mode.append(el("span", `mode-tag ${payload.mode === "rule_based" ? "extractive" : "cloud_ai"}`,
+    payload.mode === "rule_based" ? "Rule-based review · not LLM-generated" : "Rule-based review plus verified cloud AI findings"));
+  host.append(mode);
+  host.append(el("p", "muted", payload.limitations || ""));
+  if (!payload.findings.length) {
+    host.append(el("p", "empty", "No potential risks were identified. That is not a statement that the contract is legally safe."));
+    return;
+  }
+  const groups = [
+    ["Detected risks", payload.findings.filter((item) => item.evidence_type !== "absence")],
+    ["Missing provisions", payload.findings.filter((item) => item.evidence_type === "absence")],
+  ];
+  groups.forEach(([title, items]) => {
+    if (!items.length) return;
+    host.append(el("h3", null, `${title} (${items.length})`));
+    items.forEach((finding) => host.append(findingCard(finding)));
+  });
+  (payload.resolved_absences || []).forEach((item) => {
+    const card = el("article", "finding");
+    card.append(el("span", "badge", "Rule absence withdrawn"));
+    card.append(el("h3", null, item.title));
+    card.append(el("p", null, "The keyword rule found no matching wording, but the cloud review quoted this provision. The quote below was checked against the source."));
+    card.append(citationCard(item.citation));
+    host.append(card);
+  });
+}
+
+function findingCard(finding) {
+  const card = el("article", "finding");
+  card.append(el("span", `severity ${finding.severity}`, finding.severity));
+  const source = finding.source === "cloud_ai"
+    ? "Cloud AI finding"
+    : finding.confirmed_by_ai ? "Rule finding · also raised by cloud AI" : "Rule finding";
+  card.append(el("span", "badge", source));
+  card.append(el("h3", null, finding.title));
+  card.append(el("p", null, finding.explanation));
+  card.append(el("p", null, finding.evidence_type === "absence" ? finding.evidence : `Evidence: ${finding.evidence}`));
+  if (finding.citation) card.append(citationCard(finding.citation));
+  (finding.ai_citations || []).forEach((citation) => card.append(citationCard(citation)));
+  if (finding.ai_rationale) card.append(el("p", "muted", `Model note: ${finding.ai_rationale}`));
+  if (finding.ai_severity && finding.ai_severity !== finding.severity) {
+    card.append(el("p", "muted", `The model suggested ${finding.ai_severity} priority. The rubric severity is shown.`));
+  }
+  card.append(el("p", null, finding.review_question));
+  card.append(el("p", "muted", "Review status: needs human review."));
+  return card;
+}
+
+async function renderAnalytics() {
+  const note = document.querySelector("#analytics-note");
+  const body = document.querySelector("#analytics-body");
+  clear(body);
+  try {
+    const payload = await api("/api/analytics");
+    note.textContent = `${payload.note} ${payload.measurement_limitations || ""}`;
+    const usage = payload.usage;
+    if (!usage) {
+      const session = loadSession();
+      body.append(el("p", "panel", "Server usage is not stored in the hosted demo. The numbers below are from this browser tab only."));
+      ["Questions", session.questions, "Answered", session.answered, "Insufficient", session.insufficient, "Helpful", session.positive, "Not helpful", session.negative].forEach((value, index, list) => {
+        if (index % 2 === 0) body.append(el("p", null, `${value}: ${list[index + 1]}`));
+      });
+    } else {
+      const lines = [
+        `Questions asked: ${usage.questions_asked}`,
+        `Answers returned: ${usage.answers_returned}`,
+        `Insufficient responses: ${usage.insufficient_responses}`,
+        `Retrieval success: ${usage.retrieval_success_rate == null ? "Not enough data" : `${Math.round(usage.retrieval_success_rate * 100)}%`}`,
+        `Median latency: ${formatNumber(usage.median_latency_ms, " ms")}`,
+        `Positive feedback: ${usage.positive_feedback}`,
+        `Negative feedback: ${usage.negative_feedback}`,
+        `Cloud requests: ${usage.cloud_requests}`,
+        `Input tokens: ${usage.input_tokens == null ? "Not reported" : usage.input_tokens}`,
+        `Output tokens: ${usage.output_tokens == null ? "Not reported" : usage.output_tokens}`,
+        `Estimated cost: ${usage.estimated_cost_usd == null ? usage.estimated_cost_note : `$${usage.estimated_cost_usd}`}`,
+      ];
+      lines.forEach((line) => body.append(el("p", "panel", line)));
+      const severity = usage.severity || {};
+      const total = (severity.High || 0) + (severity.Medium || 0) + (severity.Low || 0);
+      ["High", "Medium", "Low"].forEach((level) => {
+        const pct = total ? Math.round((((severity[level] || 0) / total) * 100) / 10) * 10 : 0;
+        const wrap = el("div", "panel");
+        wrap.append(el("p", null, `${level}: ${severity[level] || 0}`));
+        const bar = el("div", "bar");
+        bar.append(el("span", `w-${pct}`));
+        wrap.append(bar);
+        body.append(wrap);
+      });
+    }
+    renderObservability(payload.ai_observability);
+    renderLiveEvaluation(await api("/api/evaluation/live"));
+    const evaluation = await api("/api/evaluation");
+    const host = document.querySelector("#evaluation-body");
+    clear(host);
+    const rate = (value) => (value == null ? "n/a" : `${Math.round(value * 100)}%`);
+    [
+      `Cases passed: ${evaluation.cases_passed} of ${evaluation.cases_run}`,
+      `Retrieval hit rate: ${rate(evaluation.retrieval_hit_rate)}`,
+      `Answer correctness: ${rate(evaluation.answer_correctness)}`,
+      `Citation correctness: ${rate(evaluation.citation_correctness)}`,
+      `Abstention success: ${rate(evaluation.abstention_success)}`,
+      `Risk precision: ${rate(evaluation.risk_precision)}`,
+      `Risk recall: ${rate(evaluation.risk_recall)}`,
+      evaluation.faithfulness_note,
+      evaluation.estimated_cost_note,
+    ].forEach((line) => host.append(el("p", null, line)));
+    if (evaluation.failed && evaluation.failed.length) {
+      host.append(el("p", "error", `Failed cases: ${evaluation.failed.map((item) => item.id).join(", ")}`));
+    }
+  } catch (error) {
+    setStatus(error.message, true);
+  }
+}
+
+function renderObservability(metrics) {
+  const host = document.querySelector("#observability-body");
+  clear(host);
+  if (!metrics) {
+    host.append(el("p", "muted", "The hosted demo does not call a cloud model and does not log AI events."));
+    return;
+  }
+  const money = (value) => (value == null ? "unknown" : `$${value.toFixed(6)}`);
+  [
+    `Cloud calls: ${metrics.cloud_calls} (${metrics.cloud_calls_succeeded} succeeded, ${metrics.cloud_errors} failed)`,
+    `Fallback events: ${metrics.fallback_events}`,
+    `Retrieval methods: ${Object.entries(metrics.retrieval_methods || {}).map(([name, count]) => `${name} ${count}`).join(", ") || "none yet"}`,
+    `Estimated paid-tier equivalent cost: ${money(metrics.estimated_paid_tier_cost_usd)}. ${metrics.estimated_cost_note}`,
+    `Actual billed cost: unknown. ${metrics.billed_cost_note}`,
+  ].forEach((line) => host.append(el("p", null, line)));
+  if (metrics.operations.length) {
+    const table = document.createElement("table");
+    const head = document.createElement("tr");
+    ["Operation", "Model", "Calls", "Avg latency", "Input tokens", "Output tokens", "Estimate"].forEach((label) => head.append(el("th", null, label)));
+    table.append(head);
+    metrics.operations.forEach((item) => {
+      const row = document.createElement("tr");
+      [
+        item.operation,
+        item.model,
+        `${item.succeeded} of ${item.calls}`,
+        item.average_latency_ms == null ? "—" : `${Math.round(item.average_latency_ms)} ms`,
+        item.input_tokens ?? "not reported",
+        item.output_tokens ?? (item.operation.startsWith("embed") ? "n/a" : "not reported"),
+        money(item.estimated_cost_usd),
+      ].forEach((value) => row.append(el("td", null, String(value))));
+      table.append(row);
+    });
+    host.append(table);
+  }
+  (metrics.errors || []).forEach((item) => host.append(el("p", "error", `${item.count} × ${item.error}`)));
+}
+
+function renderLiveEvaluation(report) {
+  const host = document.querySelector("#live-evaluation-body");
+  clear(host);
+  if (!report.available) {
+    host.append(el("p", "muted", report.note));
+    return;
+  }
+  const rate = (metric) => (metric == null || metric.rate == null ? "not measured" : `${Math.round(metric.rate * 100)}% (${metric.passed}/${metric.total})`);
+  host.append(el("p", "muted", `Saved run from ${formatWhen(report.finished_at)} · ${report.subset} subset · ${report.models.generation} + ${report.models.embedding}. This panel reads the saved file and does not call a model.`));
+  ["live", "extractive"].forEach((arm) => {
+    const metrics = report.arms[arm];
+    if (!metrics) return;
+    const card = el("div", "panel");
+    card.append(el("h3", null, arm === "live" ? "Live cloud AI" : "Extractive baseline, same questions"));
+    [
+      `Cases: ${metrics.cases}`,
+      `Retrieval hit rate: ${rate(metrics.retrieval_hit_rate)}`,
+      `Answer correctness: ${rate(metrics.answer_correctness)}`,
+      `Citation correctness: ${rate(metrics.citation_correctness)}`,
+      `Faithfulness (automated check): ${rate(metrics.faithfulness)}`,
+      `Abstention: ${rate(metrics.abstention)}`,
+      `Risk precision: ${rate(metrics.risk_precision)} · recall: ${rate(metrics.risk_recall)}`,
+      `Cloud answers: ${metrics.cloud_answers ?? 0} · fallbacks: ${metrics.fallbacks ?? 0}`,
+      `Median latency: ${formatNumber(metrics.median_latency_ms, " ms")}`,
+      `Tokens: ${metrics.input_tokens ?? "n/a"} in / ${metrics.output_tokens ?? "n/a"} out / ${metrics.embedding_tokens ?? "n/a"} embedding`,
+      `Estimated paid-tier cost: ${metrics.estimated_cost_usd == null ? "unknown or not applicable" : `$${metrics.estimated_cost_usd.toFixed(6)}`}`,
+    ].forEach((line) => card.append(el("p", null, line)));
+    host.append(card);
+  });
+}
+
+document.querySelectorAll("[data-screen]").forEach((button) => {
+  button.addEventListener("click", () => show(button.dataset.screen));
+});
+
+document.querySelectorAll(".document-select").forEach((select) => {
+  select.addEventListener("change", () => {
+    state.selectedId = select.value;
+    state.messages = [];
+    state.conversationId = null;
+    document.querySelectorAll(".document-select").forEach((other) => { other.value = select.value; });
+    if (document.querySelector("#copilot").classList.contains("active")) renderChat();
+  });
+});
+
+document.querySelector("#chat-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const question = document.querySelector("#question").value.trim();
+  if (!question) return;
+  askQuestion(question);
+});
+
+document.querySelector("#copy-answer").addEventListener("click", async () => {
+  if (!state.latestAnswer) {
+    setStatus("Ask a question before copying an answer.", true);
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(state.latestAnswer);
+    setStatus("Answer copied.");
+  } catch (_error) {
+    setStatus("Copy is unavailable in this browser. Select the answer text instead.", true);
+  }
+});
+
+document.querySelector("#upload-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const input = document.querySelector("#file");
+  if (!input.files.length) return;
+  const body = new FormData();
+  body.append("file", input.files[0]);
+  setStatus("Processing document.");
+  try {
+    const payload = await api("/api/documents/upload", { method: "POST", body });
+    await refreshDocuments();
+    state.selectedId = payload.document.id;
+    await previewDocument(payload.document.id);
+    setStatus(payload.duplicate ? "This file was already processed. Opened the existing copy." : "Document processed.");
+    input.value = "";
+  } catch (error) {
+    setStatus(error.message, true);
+  }
+});
+
+document.querySelector("#analyze-button").addEventListener("click", async () => {
+  if (!state.selectedId) return;
+  setStatus("Extracting clauses.");
+  try {
+    const payload = await api(`/api/documents/${state.selectedId}/analyze`, { method: "POST" });
+    renderFields(payload.analysis);
+    renderRisks(payload.risks);
+    if (state.config.mode === "hosted") {
+      const session = loadSession();
+      session.contracts += 1;
+      session.risks += payload.risks.findings.length;
+      payload.risks.findings.forEach((finding) => { session.severity[finding.severity] += 1; });
+      session.activity.unshift({ label: "Contract review", detail: selectedDocument()?.filename || "", created_at: new Date().toISOString() });
+      saveSession(session);
+    }
+    setStatus(payload.stored ? "Analysis saved in the local database." : "Analysis computed for this request and not stored on the server.");
+  } catch (error) {
+    setStatus(error.message, true);
+  }
+});
+
+document.querySelector("#risk-button").addEventListener("click", async () => {
+  if (!state.selectedId) return;
+  setStatus("Assessing potential risks.");
+  try {
+    const payload = await api(`/api/documents/${state.selectedId}/risks`);
+    renderRisks(payload);
+    setStatus("Risk review is a priority list for a person, not a legal conclusion.");
+  } catch (error) {
+    setStatus(error.message, true);
+  }
+});
+
+document.querySelector("#reset-demo").addEventListener("click", () => {
+  sessionStorage.removeItem("jurisavya.session.v1");
+  state.messages = [];
+  state.conversationId = null;
+  state.latestAnswer = "";
+  setStatus("Session demo data was cleared.");
+  show("dashboard");
+});
+
+async function init() {
+  try {
+    state.config = await api("/api/config");
+    document.querySelector("#mode-pill").textContent = modeLabel(state.config);
+    document.querySelector("#copilot-lead").textContent = state.config.ai_enabled
+      ? "Cloud AI mode: Gemini answers from chunks of the selected document found by embedding search. Every answer is checked against its quoted sources. If the check or the call fails, you get a labeled extractive quote instead. Each answer shows which mode produced it."
+      : "Answers quote the selected document. This mode is extractive retrieval, not an LLM summary. The copilot will not mix text from another contract.";
+    if (!state.config.uploads_enabled) {
+      document.querySelectorAll("[data-local-only]").forEach((node) => node.classList.add("hidden"));
+      document.querySelector("#hosted-library-note").classList.remove("hidden");
+      document.querySelector("#reset-demo").classList.remove("hidden");
+    }
+    await refreshDocuments();
+    if (state.selectedId) previewDocument(state.selectedId);
+    show("dashboard");
+    setStatus("");
+  } catch (error) {
+    setStatus(error.message, true);
+  }
+}
+
+init();
