@@ -61,10 +61,28 @@ class Settings:
     embed_usd_per_million: float | None
     root: Path
     sample_dir: Path
+    openrouter_api_key: str = ""
+    openrouter_model: str = "openrouter/free"
+    openrouter_free_only: bool = True
+    ai_lexical_fallback: bool = False
 
     @property
     def hosted(self) -> bool:
         return self.mode == "hosted"
+
+    @property
+    def gemini_ready(self) -> bool:
+        """Administrator Gemini credentials are configured and cloud AI is switched on."""
+        return self.ai_enabled and bool(self.gemini_api_key)
+
+    @property
+    def openrouter_ready(self) -> bool:
+        return self.ai_enabled and bool(self.openrouter_api_key)
+
+    @property
+    def studio_enabled(self) -> bool:
+        """AI Model Studio, including bring-your-own-key, exists only in local mode."""
+        return self.mode == "local"
 
     @property
     def uploads_enabled(self) -> bool:
@@ -82,8 +100,14 @@ def load_settings() -> Settings:
     mode = "hosted" if vercel or requested == "hosted" else "local"
 
     key = (os.environ.get("GEMINI_API_KEY") or "").strip()
+    openrouter_key = (os.environ.get("OPENROUTER_API_KEY") or "").strip()
+    provider = (os.environ.get("AI_PROVIDER") or "gemini").strip().lower() or "gemini"
+    if provider not in {"gemini", "openrouter"}:
+        provider = "gemini"
+    provider_key = openrouter_key if provider == "openrouter" else key
     # A missing flag, a hosted deploy, or a missing key all keep cloud calls off.
-    ai_enabled = mode == "local" and _truthy(os.environ.get("AI_ENABLED")) and bool(key)
+    ai_enabled = mode == "local" and _truthy(os.environ.get("AI_ENABLED")) and bool(provider_key)
+    free_only_raw = (os.environ.get("OPENROUTER_FREE_ONLY") or "true").strip()
 
     database = os.environ.get("DATABASE_PATH") or "data/jurisavya.db"
     database_path = Path(database)
@@ -96,7 +120,7 @@ def load_settings() -> Settings:
         mode=mode,
         database_path=database_path,
         ai_enabled=ai_enabled,
-        ai_provider=(os.environ.get("AI_PROVIDER") or "gemini").strip() or "gemini",
+        ai_provider=provider,
         gemini_api_key=key,
         gemini_model=(os.environ.get("GEMINI_MODEL") or "").strip(),
         gemini_embedding_model=(os.environ.get("GEMINI_EMBEDDING_MODEL") or "").strip(),
@@ -111,6 +135,11 @@ def load_settings() -> Settings:
         embed_usd_per_million=_optional_float("GEMINI_EMBED_USD_PER_MILLION"),
         root=ROOT,
         sample_dir=ROOT / "sample_documents",
+        openrouter_api_key=openrouter_key if mode == "local" else "",
+        openrouter_model=(os.environ.get("OPENROUTER_MODEL") or "openrouter/free").strip() or "openrouter/free",
+        # Free-only is the default. Anything other than an explicit false keeps it on.
+        openrouter_free_only=free_only_raw.lower() not in {"0", "false", "no", "off"},
+        ai_lexical_fallback=_truthy(os.environ.get("AI_LEXICAL_FALLBACK")),
     )
 
 
@@ -122,7 +151,11 @@ def public_config(settings: Settings) -> dict:
         "mode": settings.mode,
         "ai_enabled": settings.ai_enabled,
         "ai_provider": settings.ai_provider if settings.ai_enabled else None,
-        "model": settings.gemini_model or None,
+        "model": (settings.openrouter_model if settings.ai_provider == "openrouter" else settings.gemini_model) or None,
+        "studio_enabled": settings.studio_enabled,
+        "semantic_retrieval_available": settings.ai_enabled
+        and bool(settings.gemini_api_key)
+        and bool(settings.gemini_embedding_model),
         "embedding_model": settings.gemini_embedding_model or None,
         "embedding_dimensions": settings.embedding_dimensions,
         "top_k": settings.top_k,

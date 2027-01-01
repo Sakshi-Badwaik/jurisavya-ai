@@ -4,7 +4,7 @@ import uuid
 
 from fastapi import APIRouter, Depends
 
-from routes.deps import get_ctx
+from routes.deps import get_ctx, get_route
 from services import observability
 from services.chat_service import clean_id
 from services.contract_analysis import analyze_contract
@@ -15,10 +15,10 @@ router = APIRouter(prefix="/api/documents", tags=["contracts"])
 
 
 @router.post("/{document_id}/analyze")
-def analyze_document(document_id: str, ctx=Depends(get_ctx)):
+def analyze_document(document_id: str, ctx=Depends(get_ctx), route=Depends(get_route)):
     document, chunks = _load(ctx, document_id)
     with observability.collect() as events:
-        analysis = analyze_contract(chunks, document["filename"], ctx.settings, ctx.gateway)
+        analysis = analyze_contract(chunks, document["filename"], ctx.settings, ctx.gateway, route=route)
     ai_risks = analysis.pop("ai_risks", [])
     resolved = analysis.get("resolved_absences") or {}
     rule_findings = assess_risks(chunks, document["filename"])

@@ -1,4 +1,4 @@
-"""Gemini REST gateway. No call is made unless the caller invokes it."""
+"""Gemini REST gateway for generation and embeddings. No call is made unless the caller invokes it."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ from services import observability
 from services.errors import GatewayError
 
 API_BASE = "https://generativelanguage.googleapis.com/v1beta/models/"
+CONNECTION_TEST_PROMPT = "This is a connection test with synthetic text. Reply with the single word OK."
 
 
 @dataclass
@@ -21,6 +22,9 @@ class Generation:
     output_tokens: int | None = None
     thought_tokens: int | None = None
     model_version: str | None = None
+    provider: str = "gemini"
+    requested_model: str | None = None
+    provider_cost_usd: float | None = None
 
 
 def embedding_input_format(model: str) -> str:
@@ -48,10 +52,34 @@ def format_query_text(model: str, question: str) -> str:
 
 
 class LLMGateway:
-    def __init__(self, settings, client: httpx.Client | None = None, retry_delay: float = 1.0) -> None:
+    """Gemini gateway. Administrator credentials come from settings; a user key is passed per request."""
+
+    provider = "gemini"
+
+    def __init__(
+        self,
+        settings,
+        client: httpx.Client | None = None,
+        retry_delay: float = 1.0,
+        *,
+        api_key: str | None = None,
+        model: str | None = None,
+        key_source: str = "admin",
+    ) -> None:
         self.settings = settings
         self.client = client or httpx.Client(timeout=60.0)
         self.retry_delay = retry_delay
+        self._user_key = api_key
+        self._model = model
+        self.key_source = key_source if api_key else "admin"
+
+    @property
+    def model(self) -> str:
+        return self._model or self.settings.gemini_model
+
+    @property
+    def _api_key(self) -> str:
+        return self._user_key or self.settings.gemini_api_key
 
     def generate(
         self,
@@ -62,7 +90,7 @@ class LLMGateway:
         operation: str = "generate_answer",
     ) -> Generation:
         self._require_enabled()
-        model = self.settings.gemini_model
+        model = self.model
         if not model:
             raise GatewayError("GEMINI_MODEL is not configured.")
         body: dict = {
@@ -89,7 +117,74 @@ class LLMGateway:
             output_tokens=usage.get("candidatesTokenCount"),
             thought_tokens=usage.get("thoughtsTokenCount"),
             model_version=payload.get("modelVersion"),
+            requested_model=model,
         )
+
+    def test_connection(self) -> dict:
+        """One tiny synthetic generation. Any finish reason counts as reachable."""
+        self._require_enabled()
+        model = self.model
+        if not model:
+            raise GatewayError("GEMINI_MODEL is not configured.")
+        body = {
+            "contents": [{"role": "user", "parts": [{"text": CONNECTION_TEST_PROMPT}]}],
+            "generationConfig": {"temperature": 0, "maxOutputTokens": 16},
+        }
+        payload = self._post(model, "generateContent", body, operation="test_connection")
+        usage = payload.get("usageMetadata") or {}
+        return {
+            "provider": self.provider,
+            "requested_model": model,
+            "returned_model": payload.get("modelVersion") or model,
+            "input_tokens": usage.get("promptTokenCount"),
+            "output_tokens": usage.get("candidatesTokenCount"),
+            "provider_cost_usd": None,
+        }
+
+    def list_models(self) -> list[dict]:
+        """Models this key can call for generateContent. Google does not report per-model free-tier status."""
+        self._require_enabled()
+        started = time.perf_counter()
+        event = {"operation": "list_models", "provider": self.provider, "key_source": self.key_source, "status": "error"}
+        try:
+            response = self.client.get(API_BASE.rstrip("/"), headers={"x-goog-api-key": self._api_key}, params={"pageSize": 200})
+        except httpx.HTTPError as exc:
+            event["error"] = "The model list could not be reached."
+            observability.record(event)
+            raise GatewayError(event["error"]) from exc
+        event["http_status"] = response.status_code
+        event["latency_ms"] = int((time.perf_counter() - started) * 1000)
+        if response.status_code in {401, 403}:
+            event["error"] = "The cloud AI provider rejected the API key."
+            observability.record(event)
+            raise GatewayError(event["error"])
+        if response.status_code >= 400:
+            event["error"] = f"Model discovery failed with status {response.status_code}."
+            observability.record(event)
+            raise GatewayError(event["error"])
+        try:
+            rows = response.json().get("models") or []
+        except (ValueError, AttributeError) as exc:
+            event["error"] = "The model list was malformed."
+            observability.record(event)
+            raise GatewayError(event["error"]) from exc
+        event["status"] = "ok"
+        observability.record(event)
+        models = []
+        for row in rows:
+            name = str(row.get("name") or "").removeprefix("models/")
+            if "generateContent" not in (row.get("supportedGenerationMethods") or []) or not name.startswith("gemini"):
+                continue
+            models.append(
+                {
+                    "id": name,
+                    "name": row.get("displayName") or name,
+                    "context_length": row.get("inputTokenLimit"),
+                    "free": None,
+                    "structured_output": True,
+                }
+            )
+        return models
 
     def embed_document(self, text: str, *, title: str | None = None) -> list[float]:
         model = self._embedding_model()
@@ -118,6 +213,11 @@ class LLMGateway:
         return body
 
     def _require_enabled(self) -> None:
+        if self._user_key:
+            # A user key is supplied per request with consent, and only in local mode.
+            if not self.settings.studio_enabled:
+                raise GatewayError("Cloud AI is disabled in the hosted demo.")
+            return
         if not self.settings.ai_enabled:
             raise GatewayError("Cloud AI is disabled.")
         if not self.settings.gemini_api_key:
@@ -127,7 +227,15 @@ class LLMGateway:
         url = f"{API_BASE}{model}:{method}"
         retries = 2
         started = time.perf_counter()
-        event = {"operation": operation, "model": model, "status": "error", "attempts": 0}
+        event = {
+            "operation": operation,
+            "provider": self.provider,
+            "key_source": self.key_source,
+            "requested_model": model,
+            "model": model,
+            "status": "error",
+            "attempts": 0,
+        }
         try:
             payload, status_code = self._send(url, body, retries, event)
         except GatewayError as exc:
@@ -145,6 +253,8 @@ class LLMGateway:
         if method == "generateContent":
             event["output_tokens"] = usage.get("candidatesTokenCount")
             event["thought_tokens"] = usage.get("thoughtsTokenCount")
+            if payload.get("modelVersion"):
+                event["model"] = payload["modelVersion"]
         event["estimated_cost_usd"] = observability.estimate_event_cost(self.settings, event)
         observability.record(event)
         return payload
@@ -156,7 +266,7 @@ class LLMGateway:
             try:
                 response = self.client.post(
                     url,
-                    headers={"x-goog-api-key": self.settings.gemini_api_key},
+                    headers={"x-goog-api-key": self._api_key},
                     json=body,
                 )
             except httpx.TimeoutException as exc:
@@ -193,6 +303,9 @@ class LLMGateway:
             except (json.JSONDecodeError, ValueError) as exc:
                 raise GatewayError("The cloud model returned malformed JSON.") from exc
         raise GatewayError(last_error)
+
+
+GeminiGateway = LLMGateway
 
 
 def _provider_status(response: httpx.Response) -> str:

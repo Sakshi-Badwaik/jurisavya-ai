@@ -14,9 +14,10 @@ from pydantic import BaseModel, ValidationError
 
 from prompts.contract_review import build_contract_review_prompt, contract_review_schema
 from services import observability
+from services.ai_session import legacy_route
 from services.citations import build_citation
 from services.errors import GatewayError
-from services.retrieval import parsed_json, unsupported_content
+from services.retrieval import operative_sentences, parsed_json, reports_conflict, unsupported_content
 from services.risk_engine import ABSENCE_CATEGORIES, ABSENCE_FIELDS, absent_provisions, ai_finding
 from services.textutil import normalize_space
 
@@ -93,23 +94,29 @@ FIELD_SPECS: list[tuple[str, str, FieldMatcher]] = [
 ]
 
 
-def analyze_contract(chunks: list[dict], filename: str, settings=None, gateway=None) -> dict:
+def analyze_contract(chunks: list[dict], filename: str, settings=None, gateway=None, route=None) -> dict:
     """Return the field analysis. A verified cloud run adds `summary` and `ai_risks`."""
     ruled = rule_analysis(chunks, filename)
-    if settings is None or gateway is None or not settings.ai_enabled:
+    if route is None:
+        route = legacy_route(settings, gateway)
+    if settings is None or not route.enabled or route.generator is None:
         return ruled
     try:
-        verified = verified_ai_review(chunks, filename, settings, gateway)
+        verified = verified_ai_review(chunks, filename, settings, route.generator)
     except GatewayError as exc:
         verified = None
         reason = str(exc)
     else:
         reason = "The model output could not be verified against the document."
     if verified is None:
-        observability.record({"operation": "fallback", "status": "fallback", "error": reason})
+        # Never switch to another provider. The rule result is labeled with the reason.
+        observability.record({"operation": "fallback", "status": "fallback", "error": reason, "provider": route.provider})
         ruled["mode"] = "rule_based_fallback"
         ruled["fallback_reason"] = reason
+        ruled["generation_provider"] = route.provider
+        ruled["requested_model"] = route.requested_model
         return ruled
+    verified["key_source"] = route.key_source
     return verified
 
 
@@ -136,6 +143,9 @@ def verified_ai_review(chunks: list[dict], filename: str, settings, gateway) -> 
         problem = unsupported_content(item.point, citations)
         if problem:
             rejected.append({"part": "summary", "reason": problem})
+            continue
+        if reports_conflict(item.point) and len(operative_sentences(citations)) < 2:
+            rejected.append({"part": "summary", "reason": "reports a conflict but quotes the clause for only one side"})
             continue
         summary.append({"point": item.point.strip(), "citations": citations})
 
@@ -213,7 +223,9 @@ def verified_ai_review(chunks: list[dict], filename: str, settings, gateway) -> 
         "document_filename": filename,
         "mode": "cloud_ai",
         "fallback_reason": None,
-        "generation_model": generation.model_version or settings.gemini_model,
+        "generation_provider": getattr(generation, "provider", None) or getattr(gateway, "provider", None),
+        "requested_model": getattr(generation, "requested_model", None),
+        "generation_model": generation.model_version or getattr(generation, "requested_model", None) or settings.gemini_model,
         "summary": summary,
         "fields": fields,
         "ai_risks": ai_risks,

@@ -19,3 +19,7 @@ class DocumentNotFound(DocumentError):
 
 class GatewayError(Exception):
     """Cloud AI failed. Callers should surface the message and use extractive fallback."""
+
+
+class RetrievalUnavailable(GatewayError):
+    """Semantic retrieval failed before generation. Lexical retrieval may replace it only when authorized."""

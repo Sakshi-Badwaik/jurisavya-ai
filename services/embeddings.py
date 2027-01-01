@@ -120,7 +120,7 @@ def index_status(repo, settings, document_id: str, chunks: list[dict]) -> dict:
     total = len(chunks)
     stored = repo.count_embeddings(document_id) if repo is not None else 0
     fresh = len(_cached(repo, settings, document_id)) if current["model"] else 0
-    if not settings.ai_enabled:
+    if not (settings.ai_enabled and settings.gemini_api_key):
         status = "disabled"
     elif total and fresh >= total:
         status = "indexed"

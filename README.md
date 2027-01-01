@@ -29,6 +29,7 @@ The first local start creates `data/jurisavya.db` and imports three synthetic co
 - Index status and re-index controls in the library
 - AI observability: model, retrieval method, chunk ids, tokens, latency, errors, fallbacks, and paid-tier-equivalent cost. Actual billed cost is shown as unknown.
 - An opt-in live evaluation that compares cloud AI with the extractive baseline
+- AI Model Studio (local only): pick Gemini or OpenRouter, use the administrator key or your own key held in browser memory, discover free models, test the connection, then activate or disconnect
 - A hosted demo mode that reads the bundled contracts and refuses uploads
 
 ## Modes
@@ -47,7 +48,15 @@ Lexical answers are labeled extractive. They are not described as semantic searc
 python -m pytest
 ```
 
-The last run in this workspace: **44 passed**. That covers deterministic, mocked cloud, and security tests, with no network. The extractive golden set passed 31/31 on the fictional corpus.
+The last run in this workspace: **113 passed**. That covers these tests, all run with no network:
+- deterministic tests
+- mocked Gemini tests
+- mocked OpenRouter and Studio tests
+- security tests
+- release checks: the four operating modes, index reuse, conflicting clauses, and missing-clause wording
+- provider-comparison tests
+
+The extractive golden set passed 31/31 on the fictional corpus. No live OpenRouter request has been made by the test suite or by the assistant.
 
 A live comparison against Gemini is opt-in and never runs on a dashboard refresh:
 
@@ -68,6 +77,17 @@ Latest full run (2026-12-31), which includes two held-out contracts:
 
 The live run made 53 calls, about 32,500 tokens, with a 2.1 s median latency. The paid-tier-equivalent estimate is $0.0375; the actual billed cost is unknown. Details and the one miss are in `docs/EVALUATION.md`.
 
+That table predates Phase 4B. Two changes since then were measured offline only:
+- **Rule wording:** the rules now accept common alternative wording for confidentiality, dispute resolution, and IP. Rule-only risk precision went from 79% to 100% (19/19), with recall still 83%. The held-out contracts informed this change.
+- **Conflicting clauses:** a reported conflict must now cite both sides. Replaying the recorded answers through the new check fixes the one live miss and changes no other answer.
+
+A Gemini and OpenRouter comparison on the five core cases is prepared but has not been run:
+
+```bash
+python -m evaluation.provider_comparison          # dry run: plan only, no network
+python -m evaluation.provider_comparison --live   # needs both keys; free-only stays on
+```
+
 ## Cloud AI
 
 Copy `.env.example` to `.env` only on your machine. Leave `AI_ENABLED=false` until you want live calls. Set `GEMINI_API_KEY`, `GEMINI_MODEL`, and `GEMINI_EMBEDDING_MODEL` together. A documented low-cost text model is `gemini-3.5-flash-lite`. A documented embedding model is `gemini-embedding-2` with `EMBEDDING_DIMENSIONS=768`. Add per-million prices (`GEMINI_INPUT_USD_PER_MILLION`, `GEMINI_OUTPUT_USD_PER_MILLION`, `GEMINI_EMBED_USD_PER_MILLION`) only after you check Google's current price card. If prices or token counts are missing, the app says cost is unknown instead of showing $0. Even when prices are set, the figure is a paid-tier-equivalent estimate, not a bill.
@@ -75,6 +95,23 @@ Copy `.env.example` to `.env` only on your machine. Leave `AI_ENABLED=false` unt
 Existing documents are indexed on their first semantic question, or from the library with "Build index". Changing the embedding model or dimensions makes old vectors stale. "Re-index" rebuilds them atomically, so a failed rebuild keeps the previous vectors and the document.
 
 Do not send real client documents to a cloud model.
+
+### OpenRouter and AI Model Studio
+
+OpenRouter is an alternative generation provider. Gemini remains the default, and OpenRouter never embeds. With OpenRouter, evidence comes from Gemini semantic retrieval, when the administrator's Gemini embeddings are configured, or from local lexical ranking.
+
+- **Free-only mode** is on by default (`OPENROUTER_FREE_ONLY=true`):
+  - Before a call: only `openrouter/free` and models ending in `:free` are allowed, and a `:free` model that OpenRouter lists with a price is rejected. Add-on suffixes such as `:online` are rejected, and requests never include fallback model lists, plugins, or web search.
+  - After a response: if OpenRouter reports a charge, or the serving model is not verified free, the answer is discarded.
+- **Keys:** the administrator's `OPENROUTER_API_KEY` is used only with `AI_ENABLED=true`. A key entered in the Studio stays in that tab's memory. It is sent in an `X-AI-Key` header with each AI request, used for that request only, and never written to SQLite, logs, browser storage, or URLs.
+- **Consent:** model discovery, the connection test, and Studio-routed questions send nothing until the consent box is ticked. The server also rejects Studio requests without the consent header.
+- **Failures:** if generation fails, you get a labeled extractive quote, and no other provider is tried. If Gemini embeddings fail, lexical retrieval is used only if you allowed it.
+- **Hosted mode:** the Studio and all of the above are off.
+
+To try it locally, open **AI Model Studio** in the sidebar:
+1. Choose OpenRouter and paste a key, or pick the administrator key.
+2. Tick consent, then press **Discover free models** and **Test connection**.
+3. Press **Activate**.
 
 ## Repository map
 

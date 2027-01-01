@@ -27,12 +27,62 @@ Follow `docs/DEPLOYMENT.md` only after an explicit deploy approval. Public visit
 
 Create `.env` from `.env.example` locally. Set `AI_ENABLED=true`, the Gemini key, `GEMINI_MODEL`, and `GEMINI_EMBEDDING_MODEL`. Keep the same embedding model for documents and questions. If a call fails, the copilot shows the error and the extractive quote. Do not commit `.env`.
 
-Current local state, as of 2026-12-31:
-- `.env` has mode 600 and is ignored by Git. It sets `gemini-3.5-flash-lite`, `gemini-embedding-2` at 768 dimensions, and the paid-tier list prices.
-- `data/jurisavya.db` has 3 documents and 35 chunks, all indexed. 
-- The key reports `serviceTier: standard`. Whether billing is enabled on the Google project is not visible through the API. Check AI Studio before running large evaluations.
+Current local state, as of 2027-01-01:
+- `.env` is ignored by Git.
+  - It contains a Gemini key and an OpenRouter key, with `OPENROUTER_MODEL=openrouter/free` and `OPENROUTER_FREE_ONLY=true`.
+  - It currently has `AI_ENABLED=false` and blank `GEMINI_MODEL` and `GEMINI_EMBEDDING_MODEL`, so the administrator's cloud AI is off and the index panel shows "Cloud AI off".
+- To restore the Phase 3 Gemini setup, set:
+  - `AI_ENABLED=true`
+  - `GEMINI_MODEL=gemini-3.5-flash-lite`
+  - `GEMINI_EMBEDDING_MODEL=gemini-embedding-2`
+  - `EMBEDDING_DIMENSIONS=768`
+  - optionally, the three `GEMINI_*_USD_PER_MILLION` prices
+- `data/jurisavya.db` still holds 3 documents, 35 chunks, and 35 `gemini-embedding-2` vectors at 768 dimensions. They are reused as soon as the embedding model setting matches again. The `ai_events` table gained `provider`, `key_source`, `requested_model`, and `provider_cost_usd` columns through an in-place migration.
+- The Gemini key reported `serviceTier: standard` in Phase 3. Whether billing is enabled on the Google project is not visible through the API. Check AI Studio before running large evaluations.
 
-Cloud demo steps:
+## AI Model Studio and OpenRouter (Phase 4A)
+
+- **OpenRouter:** generation only. Gemini stays the default provider.
+- **Keys:**
+  - A user's key lives in browser memory for one tab and travels in request headers. It is never stored.
+  - The administrator's OpenRouter key counts only with `AI_ENABLED=true`.
+- **Free-only mode:** the default. It allows only `openrouter/free` and verified `:free` models, and discards any response that OpenRouter reports as charged.
+- **No live OpenRouter request has been made yet.** All OpenRouter behavior is covered by mocked tests in `tests/test_openrouter.py`.
+
+Testing OpenRouter by hand (this is the only step that contacts OpenRouter):
+1. Start the app and open **AI Model Studio** in the sidebar.
+2. Set **Provider** to OpenRouter.
+3. Choose **Use my own key for this tab** and paste the key. **Use the administrator key** works only when `AI_ENABLED=true`.
+4. Set **Retrieval** to "Local lexical retrieval". Gemini semantic retrieval needs the administrator's Gemini embeddings configured.
+5. Tick the consent box.
+6. Press **Discover free models**. The model list fills with `openrouter/free` and zero-priced `:free` models.
+7. Leave `openrouter/free` selected and press **Test connection**. One synthetic prompt is sent, with no document text. The result shows the requested model, the model that served it, the tokens, and the reported cost, which should be $0.
+8. Press **Activate**. The top pill now shows the Studio session.
+9. In **Legal Copilot**, select the NDA and ask "What is the governing law?" The answer should be tagged Cloud AI, show OpenRouter, the requested and serving models, and lexical retrieval, and cite the Delaware clause. If the free model returns unusable output, the answer is tagged "extractive fallback" with the reason.
+10. In **Analytics**, the observability table lists the OpenRouter calls by provider.
+11. Press **Disconnect** in the Studio to forget the key.
+
+## Phase 4B release checkpoint (2027-01-01)
+
+Everything below was checked offline. No live call was made in Phase 4B.
+- **Operating modes:** mocked tests in `tests/test_release_checks.py` cover four modes and check which services each one calls:
+  - Gemini generation with Gemini embeddings
+  - OpenRouter generation with Gemini embeddings
+  - OpenRouter generation with lexical retrieval
+  - extractive mode with no cloud call
+- **Index reuse:**
+  - A test copies `data/jurisavya.db` and confirms all stored vectors are reused with zero embedding calls.
+  - The evaluation cache `data/live_eval.db` holds all 52 chunks of the five evaluation contracts.
+- **Quality fixes:** absence wording, and two-sided citations for conflicts. Numbers and caveats are in `docs/EVALUATION.md`.
+- **Security review:** no finding at medium severity or above. One low finding was fixed: free-only mode now discards an unverifiable OpenRouter response.
+  - A scan found neither real key in any file outside `.env` or in Git history.
+  - Fake test keys no longer use real key prefixes.
+- **Pending and needing approval:** `python -m evaluation.provider_comparison --live` (10 generations and 4 query embeddings), and a rerun of `live_evaluation --subset full` to measure the revised prompt.
+  - With the current `.env`, the script uses `gemini-3.5-flash-lite` and `gemini-embedding-2` at 768 dimensions when the Gemini model settings are blank. You can override them with `--gemini-model` and `--openrouter-model`.
+
+## Gemini cloud demo
+
+These steps need the restored Gemini settings listed under Cloud configuration.
 1. In the Library, the index panel shows each document as indexed, partial, or not indexed. Build or re-index from there.
 2. In the Legal Copilot, ask the vendor agreement "What are the payment terms and the renewal conditions?" The answer is tagged Cloud AI. Below it are the model, the retrieved chunks with scores, tokens, and estimated cost. Billed cost says "not reported by the API".
 3. In Contract Intelligence, "Extract clauses" shows the summary with citations and the count of rejected model items.
@@ -62,9 +112,11 @@ The GitHub remote is `https://github.com/Sakshi-Badwaik/jurisavya-ai`. Do not pu
 
 ## Backlog, in order
 
-1. Run the live evaluation three times and report the variance, since one run is not a rate. Grow the held-out set to at least ten naturally worded contracts.
-2. Have a person review faithfulness and risk findings on the held-out set, replacing the automated proxy.
-3. Improve evidence selection for conflicting clauses. Require a citation for each side of a conflict, since this was the one live miss.
-4. Add a real "task complete" control so the North Star metric is measurable.
-5. Add authentication and abuse limits before any public model key.
-6. Durable storage, comparison, and drafting only after those controls exist.
+1. With approval, run `evaluation/provider_comparison.py --live`, then record the results in `docs/EVALUATION.md`. Groq, OpenAI, and Anthropic are deferred.
+2. Run the live evaluation three times and report the variance, since one run is not a rate. This also measures the revised conflict prompt.
+3. Grow the held-out set to at least ten naturally worded contracts, written without looking at the rules. The current two informed the absence wording.
+4. Improve rule recall on the held-out contracts: automatic renewal, one-sided termination, ambiguous payment, and unlimited liability.
+5. Have a person review faithfulness and risk findings on the held-out set, replacing the automated proxy.
+6. Add a real "task complete" control so the North Star metric is measurable.
+7. Add authentication and abuse limits before any public model key.
+8. Durable storage, comparison, and drafting only after those controls exist.

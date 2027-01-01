@@ -22,6 +22,12 @@ MIGRATIONS = {
     "messages": [("mode_label", "TEXT")],
     "risk_findings": [("source", "TEXT NOT NULL DEFAULT 'rule'"), ("ai_json", "TEXT")],
     "query_events": [("answer_mode", "TEXT")],
+    "ai_events": [
+        ("provider", "TEXT"),
+        ("key_source", "TEXT"),
+        ("requested_model", "TEXT"),
+        ("provider_cost_usd", "REAL"),
+    ],
 }
 
 
@@ -239,8 +245,9 @@ class SqliteRepository:
                 INSERT INTO ai_events (
                     id, request_id, source, document_id, operation, model, status, http_status, attempts,
                     latency_ms, input_tokens, output_tokens, thought_tokens, estimated_cost_usd,
-                    retrieval_method, chunk_ids_json, error, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    retrieval_method, chunk_ids_json, error, created_at,
+                    provider, key_source, requested_model, provider_cost_usd
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 [
                     (
@@ -262,6 +269,10 @@ class SqliteRepository:
                         json.dumps(event["chunk_ids"]) if event.get("chunk_ids") is not None else None,
                         event.get("error"),
                         now,
+                        event.get("provider"),
+                        event.get("key_source"),
+                        event.get("requested_model"),
+                        event.get("provider_cost_usd"),
                     )
                     for event in events
                 ],
@@ -281,12 +292,12 @@ class SqliteRepository:
         return events
 
     def ai_metrics(self) -> dict:
-        cloud_ops = ("embed_document", "embed_query", "generate_answer", "generate_contract_review")
+        cloud_ops = ("embed_document", "embed_query", "generate_answer", "generate_contract_review", "test_connection")
         marks = ",".join("?" for _ in cloud_ops)
         with self._connect() as conn:
             by_op = conn.execute(
                 f"""
-                SELECT operation, model, COUNT(*) AS calls,
+                SELECT COALESCE(provider, 'gemini') AS provider_name, operation, model, COUNT(*) AS calls,
                        SUM(CASE WHEN status = 'ok' THEN 1 ELSE 0 END) AS ok,
                        AVG(latency_ms) AS avg_latency_ms,
                        SUM(input_tokens) AS input_tokens,
@@ -295,7 +306,7 @@ class SqliteRepository:
                        SUM(estimated_cost_usd) AS cost,
                        COUNT(estimated_cost_usd) AS priced
                 FROM ai_events WHERE operation IN ({marks})
-                GROUP BY operation, model ORDER BY operation
+                GROUP BY provider_name, operation, model ORDER BY provider_name, operation
                 """,
                 cloud_ops,
             ).fetchall()
@@ -317,6 +328,7 @@ class SqliteRepository:
             cost_total += row["cost"] or 0.0
             operations.append(
                 {
+                    "provider": row["provider_name"],
                     "operation": row["operation"],
                     "model": row["model"],
                     "calls": row["calls"],
@@ -333,7 +345,10 @@ class SqliteRepository:
             cost_note = "No successful cloud calls have been logged."
         elif priced == ok_calls:
             cost = cost_total
-            cost_note = "Paid-tier list-price equivalent from configured per-million prices and reported token counts."
+            cost_note = (
+                "Gemini calls use the paid-tier list-price equivalent from configured prices. "
+                "OpenRouter calls use the charge OpenRouter reported, which is $0 for free models."
+            )
         else:
             cost = None
             cost_note = "Some calls had no configured price or no reported token count, so the estimate is unknown."
@@ -348,7 +363,10 @@ class SqliteRepository:
             "estimated_paid_tier_cost_usd": cost,
             "estimated_cost_note": cost_note,
             "billed_cost_usd": None,
-            "billed_cost_note": "Not reported by the Gemini API. Check billing in Google AI Studio or Cloud Billing.",
+            "billed_cost_note": (
+                "Not reported by the Gemini API. Check billing in Google AI Studio or Cloud Billing. "
+                "OpenRouter's per-request charge is shown in the estimate; check your OpenRouter activity page to confirm."
+            ),
         }
 
     def add_feedback(self, feedback: dict) -> dict:

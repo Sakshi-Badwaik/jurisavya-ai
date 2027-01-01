@@ -9,7 +9,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from contextvars import ContextVar
 
-CLOUD_OPERATIONS = {"embed_document", "embed_query", "generate_answer", "generate_contract_review"}
+CLOUD_OPERATIONS = {"embed_document", "embed_query", "generate_answer", "generate_contract_review", "test_connection"}
 
 _trace: ContextVar[list[dict] | None] = ContextVar("jurisavya_trace", default=None)
 
@@ -35,6 +35,9 @@ def estimate_event_cost(settings, event: dict) -> float | None:
     operation = event.get("operation")
     if operation not in CLOUD_OPERATIONS or event.get("status") != "ok":
         return None
+    if event.get("provider") == "openrouter":
+        # OpenRouter reports the charge for each request. Configured Gemini prices do not apply.
+        return event.get("provider_cost_usd")
     if operation.startswith("embed"):
         if settings.embed_usd_per_million is None or event.get("input_tokens") is None:
             return None
@@ -62,7 +65,7 @@ def summarize(events: list[dict]) -> dict:
             return None
         return sum(values)
 
-    generations = [event for event in ok if event["operation"].startswith("generate")]
+    generations = [event for event in ok if event["operation"].startswith(("generate", "test_connection"))]
     embeds = [event for event in ok if event["operation"].startswith("embed")]
     costs = [event.get("estimated_cost_usd") for event in ok]
     cost = sum(costs) if ok and all(value is not None for value in costs) else None
@@ -81,7 +84,8 @@ def summarize(events: list[dict]) -> dict:
 
 def public_events(events: list[dict]) -> list[dict]:
     keep = (
-        "operation", "model", "status", "http_status", "latency_ms", "attempts", "input_tokens",
-        "output_tokens", "thought_tokens", "estimated_cost_usd", "retrieval_method", "chunk_ids", "error",
+        "operation", "provider", "key_source", "requested_model", "model", "status", "http_status", "latency_ms",
+        "attempts", "input_tokens", "output_tokens", "thought_tokens", "estimated_cost_usd", "provider_cost_usd",
+        "retrieval_method", "chunk_ids", "error",
     )
     return [{key: event.get(key) for key in keep if key in event} for event in events]

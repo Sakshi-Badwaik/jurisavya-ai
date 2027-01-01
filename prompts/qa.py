@@ -45,7 +45,7 @@ Rules:
 - Use only the evidence. Do not add statutes, judgments, case law, general legal knowledge, or terms the evidence does not state.
 - Do not say a contract is legally safe, unsafe, enforceable, or compliant. Do not give legal advice.
 - If the evidence does not answer the question, set abstain to true, set citations to an empty list, and set answer exactly to: {ABSTAIN_MESSAGE}
-- If two passages conflict, say that they conflict and cite both. Do not choose one.
+- If two passages conflict, say that they conflict and cite both. Do not choose one. Cite the clause that states each side's term. A sentence that only remarks that other clauses conflict is not evidence for either side.
 - Keep the answer short and factual. Every figure, date, or name in the answer must appear in a cited excerpt.
 - Each citation excerpt must be copied character for character from the chunk with that id. Copy whole sentences. Do not paraphrase inside excerpts and do not cite chunk ids that are not shown.
 

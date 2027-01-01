@@ -3,7 +3,7 @@
 from pydantic import BaseModel, Field
 from fastapi import APIRouter, Depends
 
-from routes.deps import get_ctx
+from routes.deps import get_ctx, get_route
 from services.chat_service import ask, clean_id
 from services.errors import DocumentNotFound
 from services.retrieval import lexical_answer
@@ -23,8 +23,8 @@ class SearchRequest(BaseModel):
 
 
 @router.post("/chat")
-def chat(body: ChatRequest, ctx=Depends(get_ctx)):
-    return ask(ctx, body.question, body.document_id, body.conversation_id)
+def chat(body: ChatRequest, ctx=Depends(get_ctx), route=Depends(get_route)):
+    return ask(ctx, body.question, body.document_id, body.conversation_id, route=route)
 
 
 @router.post("/search")

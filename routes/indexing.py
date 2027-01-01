@@ -23,7 +23,7 @@ def list_index(ctx=Depends(get_ctx)):
         status["filename"] = document["filename"]
         documents.append(status)
     return {
-        "ai_enabled": ctx.settings.ai_enabled,
+        "ai_enabled": ctx.settings.ai_enabled and bool(ctx.settings.gemini_api_key),
         "profile": profile(ctx.settings),
         "documents": documents,
         "note": "Indexing sends each chunk to the embedding model once. Vectors are cached in SQLite.",
@@ -39,8 +39,8 @@ def get_index(document_id: str, ctx=Depends(get_ctx)):
 @router.post("/documents/{document_id}/index")
 def build_index(document_id: str, force: bool = False, ctx=Depends(get_ctx)):
     require_writes(ctx)
-    if not ctx.settings.ai_enabled:
-        raise DocumentError("Cloud AI is disabled, so there is nothing to index.", status_code=409)
+    if not (ctx.settings.ai_enabled and ctx.settings.gemini_api_key):
+        raise DocumentError("Gemini embeddings are not configured, so there is nothing to index.", status_code=409)
     document_id, chunks = _load(ctx, document_id)
     current = profile(ctx.settings)
     with observability.collect() as events:

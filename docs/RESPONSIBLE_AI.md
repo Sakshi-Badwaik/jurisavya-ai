@@ -18,7 +18,23 @@ A citation id is not treated as proof. The excerpt has to appear in that chunk. 
 
 In the live run, citation correctness was 94% (16/17). The miss cited a true sentence but not the clause that answers the question. Verbatim checking proves a quote exists. It does not prove the quote is the best evidence. That is not a claim about unseen contracts.
 
+Since then, an answer that reports conflicting terms must quote the clause for each side. A sentence that only remarks that clauses conflict does not count as evidence. If the model quotes only one side, the verifier may add the other side's sentence from the evidence that was already retrieved. It is labeled "Added by the citation verifier" so the reader knows the model did not choose it. Otherwise the answer is rejected and the labeled extractive fallback is shown. The verifier never writes text; it only selects a verbatim sentence. This has been checked by replaying recorded answers, not by a new live run.
+
 Faithfulness in `docs/EVALUATION.md` is an automated check: verbatim quotes, no banned verdict phrases, and figures backed by excerpts. No lawyer has reviewed the outputs.
+
+## Providers, keys, and consent
+
+AI Model Studio lets a local user choose Gemini or OpenRouter, with the administrator's key or their own.
+
+- **Consent:** nothing is sent until the user ticks a consent box that says what leaves the machine: the question and retrieved excerpts of the selected document, plus unindexed chunks when Gemini embeddings are used. The server enforces this too. Studio requests without the consent header get a 428 response.
+- **Keys:**
+  - A user's key stays in a JavaScript variable in that tab. The visible field is cleared on activation.
+  - Each AI request carries the key in a header, and the server uses it for that request only.
+  - It is never written to SQLite, logs, browser storage, or URLs, and it is never included in responses or error messages.
+  - Reloading the page or pressing Disconnect forgets it.
+- **Free-only:** free-only mode is the default, so the app never buys OpenRouter credits or uses paid models, paid fallback routes, or paid add-ons. If OpenRouter reports a charge anyway, the answer is discarded. So is a response that names neither the model used nor the cost, since it cannot be verified as free.
+- **Providers:** the app never switches providers on its own. A failure produces a labeled extractive answer that says which provider failed and why.
+- **Hosted mode:** the Studio is turned off in hosted mode.
 
 ## Privacy
 
@@ -45,7 +61,10 @@ The disclaimer on every screen says Jurisavya AI is not a substitute for a quali
 - A lexical match can quote a related sentence that does not answer the question.
 - Rules can miss a risky clause that uses different words, or flag a sentence that is harmless in context.
 - The golden set was written with the sample wording in view, so the perfect score is an upper bound for this corpus only.
-- The keyword rules missed provisions on the held-out contracts that were worded naturally, producing five false "missing" findings. The model's verified quotes now withdraw them, but if the cloud call fails, the rule-only view still shows them.
-- Cloud mode sends chunk text to Google. Use synthetic documents only. Free-tier data may be used by Google to improve its products.
+- The keyword rules missed provisions on the held-out contracts that were worded naturally, producing five false "missing" findings. The rules now accept common alternative wording, and the rule-only view no longer shows those five. The new wording was chosen with the held-out contracts in view, so other natural wording may still be missed. A verified model quote still withdraws a false absence when cloud AI runs.
+- Cloud mode sends chunk text to Google, or to OpenRouter and the model host it picks. Use synthetic documents only. Free tiers, including OpenRouter's free models, may log or use submitted text.
+- Free OpenRouter models vary in quality and structured-output support, and `openrouter/free` may route to a different model on each request. The grounding checks reject bad output, but more answers may fall back to extractive quotes. No live OpenRouter evaluation has been run yet, so no OpenRouter quality score is claimed.
+- A user's key is protected from storage and logging by the app, but it still travels from the browser to the local server on each request. That is acceptable on `127.0.0.1` and would need HTTPS and authentication anywhere else.
+- A verifier-added conflict citation is chosen by a figure and two shared content words. It is always a verbatim sentence and is labeled, but it could be a related sentence rather than the best one. A person should read both sides.
 - Live results vary between runs at the same settings. One run is not a stable rate.
 - A future public cloud deployment would need authentication and abuse limits before any key is exposed. Hosted mode forces cloud AI off, and tests cover that.

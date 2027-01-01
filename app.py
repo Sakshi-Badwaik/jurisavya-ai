@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
+import httpx
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -13,7 +14,7 @@ from fastapi.templating import Jinja2Templates
 from config import load_settings, public_config
 from database.sample_repository import SAMPLE_SPECS, SampleRepository
 from database.sqlite_repository import SqliteRepository
-from routes import analytics, chat, contracts, documents, indexing
+from routes import analytics, chat, contracts, documents, indexing, studio
 from services.errors import DocumentError
 from services.ingest import ingest_bytes
 from services.llm_gateway import LLMGateway
@@ -24,6 +25,9 @@ class AppContext:
     settings: object
     repo: object
     gateway: LLMGateway
+    # Shared HTTP client for request-scoped gateways. It holds no credentials.
+    http: httpx.Client = field(default_factory=lambda: httpx.Client(timeout=60.0))
+    retry_delay: float = 1.0
 
 
 def build_repository(settings):
@@ -53,6 +57,7 @@ def create_app(settings=None) -> FastAPI:
     app.include_router(contracts.router)
     app.include_router(analytics.router)
     app.include_router(indexing.router)
+    app.include_router(studio.router)
     app.mount("/static", StaticFiles(directory=settings.root / "static"), name="static")
     templates = Jinja2Templates(directory=str(settings.root / "templates"))
 

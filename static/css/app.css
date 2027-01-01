@@ -150,6 +150,11 @@ th { color: var(--muted); font-size: 0.78rem; letter-spacing: 0.04em; text-trans
 .mode-tag.extractive_fallback, .mode-tag.rule_based_fallback { background: #ffedd5; color: var(--warning); }
 .mode-tag.guardrail { background: #fee2e2; color: var(--high); }
 .answer-details { border-left: 3px solid var(--gold); padding-left: 10px; margin: 8px 0; }
+.check { display: flex; align-items: center; gap: 8px; }
+.check input { width: auto; }
+.studio-form fieldset { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: grid; gap: 8px; }
+.studio-form legend { font-size: 0.92rem; padding: 0 4px; }
+.studio-ok { border-left: 3px solid var(--success); padding-left: 10px; }
 .answer-details p { margin: 2px 0; font-size: 0.84rem; }
 .badge.index-indexed { background: #dcfce7; color: var(--success); }
 .badge.index-partial, .badge.index-not_indexed { background: #ffedd5; color: var(--warning); }

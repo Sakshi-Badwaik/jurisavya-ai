@@ -146,7 +146,11 @@ CREATE TABLE IF NOT EXISTS ai_events (
     retrieval_method TEXT,
     chunk_ids_json TEXT,
     error TEXT,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    provider TEXT,
+    key_source TEXT,
+    requested_model TEXT,
+    provider_cost_usd REAL
 );
 
 CREATE INDEX IF NOT EXISTS idx_ai_events_created ON ai_events(created_at);

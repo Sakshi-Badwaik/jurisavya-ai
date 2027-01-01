@@ -1,0 +1,181 @@
+"""Request-scoped AI routing: which provider generates, which key is used, and how evidence is retrieved.
+
+AI Model Studio keeps a user's key in browser memory and sends it with each AI request in headers.
+The route built here lives for one request. Keys are never stored in SQLite, logs, or settings.
+Without Studio headers the administrator's `.env` configuration applies, as before.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+from services.errors import DocumentError
+from services.llm_gateway import LLMGateway
+from services.openrouter_gateway import OpenRouterGateway, model_problem
+
+HEADER_PROVIDER = "x-ai-provider"
+HEADER_KEY = "x-ai-key"
+HEADER_MODEL = "x-ai-model"
+HEADER_CONSENT = "x-ai-consent"
+HEADER_RETRIEVAL = "x-ai-retrieval"
+HEADER_LEXICAL = "x-ai-lexical-fallback"
+
+PROVIDERS = ("gemini", "openrouter")
+KEY_FORMAT = re.compile(r"^[\x21-\x7e]{8,512}$")
+GEMINI_MODEL_ID = re.compile(r"^gemini[a-z0-9.-]{1,80}$")
+
+
+@dataclass
+class AIRoute:
+    enabled: bool
+    provider: str | None = None
+    key_source: str | None = None
+    requested_model: str | None = None
+    retrieval: str = "semantic"
+    allow_lexical_fallback: bool = False
+    generator: object | None = None
+    embedder: object | None = None
+    embedding_model: str | None = None
+    origin: str = "admin"
+
+    def public(self) -> dict:
+        return {
+            "enabled": self.enabled,
+            "provider": self.provider,
+            "key_source": self.key_source,
+            "requested_model": self.requested_model,
+            "retrieval": self.retrieval,
+            "allow_lexical_fallback": self.allow_lexical_fallback,
+            "embedding_model": self.embedding_model,
+            "origin": self.origin,
+        }
+
+
+def legacy_route(settings, gateway) -> AIRoute:
+    """The Gemini path used before AI Model Studio: one gateway embeds and generates."""
+    if settings is None or gateway is None or not settings.ai_enabled:
+        return AIRoute(enabled=False)
+    return AIRoute(
+        enabled=True,
+        provider=getattr(gateway, "provider", "gemini"),
+        key_source="admin",
+        requested_model=settings.gemini_model or None,
+        retrieval="semantic",
+        allow_lexical_fallback=settings.ai_lexical_fallback,
+        generator=gateway,
+        embedder=gateway,
+        embedding_model=settings.gemini_embedding_model or None,
+    )
+
+
+def default_route(ctx) -> AIRoute:
+    settings = ctx.settings
+    if not settings.ai_enabled:
+        return AIRoute(enabled=False)
+    if settings.ai_provider != "openrouter":
+        return legacy_route(settings, ctx.gateway)
+    embedder = _admin_embedder(ctx)
+    generator = OpenRouterGateway(
+        settings, api_key=settings.openrouter_api_key, key_source="admin", client=ctx.http, retry_delay=_delay(ctx)
+    )
+    return AIRoute(
+        enabled=True,
+        provider="openrouter",
+        key_source="admin",
+        requested_model=generator.model,
+        retrieval="semantic" if embedder else "lexical",
+        allow_lexical_fallback=settings.ai_lexical_fallback,
+        generator=generator,
+        embedder=embedder,
+        embedding_model=settings.gemini_embedding_model if embedder else None,
+    )
+
+
+def resolve_route(ctx, headers) -> AIRoute:
+    """Build the route for one request. Hosted mode ignores Studio headers and keeps AI off."""
+    settings = ctx.settings
+    provider = (headers.get(HEADER_PROVIDER) or "").strip().lower()
+    if settings.hosted or not settings.studio_enabled:
+        return AIRoute(enabled=False)
+    if not provider:
+        return default_route(ctx)
+    return studio_route(ctx, headers, provider)
+
+
+def studio_route(ctx, headers, provider: str) -> AIRoute:
+    settings = ctx.settings
+    if not settings.studio_enabled:
+        raise DocumentError("AI Model Studio is disabled in the hosted demo.", status_code=403)
+    if provider not in PROVIDERS:
+        raise DocumentError("Choose Gemini or OpenRouter.")
+    if (headers.get(HEADER_CONSENT) or "").strip().lower() != "granted":
+        raise DocumentError("External AI requests need your consent in AI Model Studio.", status_code=428)
+    key = (headers.get(HEADER_KEY) or "").strip()
+    if key and not KEY_FORMAT.fullmatch(key):
+        # The key is never echoed, even when it is malformed.
+        raise DocumentError("The API key format is not valid.")
+    model = (headers.get(HEADER_MODEL) or "").strip()
+    retrieval = (headers.get(HEADER_RETRIEVAL) or "semantic").strip().lower()
+    if retrieval not in {"semantic", "lexical"}:
+        raise DocumentError("Retrieval must be semantic or lexical.")
+    allow_lexical = (headers.get(HEADER_LEXICAL) or "").strip().lower() == "allowed"
+
+    if provider == "openrouter":
+        if key:
+            key_source = "user"
+        elif settings.openrouter_ready:
+            key, key_source = settings.openrouter_api_key, "admin"
+        else:
+            raise DocumentError("Enter an OpenRouter API key, or set OPENROUTER_API_KEY with AI_ENABLED=true in .env.")
+        model = model or settings.openrouter_model
+        problem = model_problem(model, settings.openrouter_free_only)
+        if problem:
+            raise DocumentError(problem)
+        generator = OpenRouterGateway(
+            settings, api_key=key, model=model, key_source=key_source, client=ctx.http, retry_delay=_delay(ctx)
+        )
+        embedder = _admin_embedder(ctx) if retrieval == "semantic" else None
+    else:
+        model = model or settings.gemini_model
+        if not model or not GEMINI_MODEL_ID.fullmatch(model):
+            raise DocumentError("Choose a Gemini model id, for example gemini-3.5-flash-lite.")
+        if key:
+            key_source = "user"
+            generator = LLMGateway(
+                settings, client=ctx.http, retry_delay=_delay(ctx), api_key=key, model=model, key_source="user"
+            )
+            embedder = generator if retrieval == "semantic" and settings.gemini_embedding_model else None
+        elif settings.gemini_ready:
+            key_source = "admin"
+            generator = (
+                ctx.gateway
+                if model == settings.gemini_model
+                else LLMGateway(settings, client=ctx.http, retry_delay=_delay(ctx), model=model)
+            )
+            embedder = _admin_embedder(ctx) if retrieval == "semantic" else None
+        else:
+            raise DocumentError("Enter a Gemini API key, or set GEMINI_API_KEY with AI_ENABLED=true in .env.")
+    return AIRoute(
+        enabled=True,
+        provider=provider,
+        key_source=key_source,
+        requested_model=model,
+        retrieval=retrieval,
+        allow_lexical_fallback=allow_lexical,
+        generator=generator,
+        embedder=embedder,
+        embedding_model=settings.gemini_embedding_model if embedder else None,
+        origin="studio",
+    )
+
+
+def _delay(ctx) -> float:
+    return getattr(ctx, "retry_delay", 1.0)
+
+
+def _admin_embedder(ctx):
+    settings = ctx.settings
+    if settings.ai_enabled and settings.gemini_api_key and settings.gemini_embedding_model:
+        return ctx.gateway
+    return None

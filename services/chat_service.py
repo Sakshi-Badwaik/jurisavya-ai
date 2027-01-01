@@ -19,7 +19,7 @@ def clean_id(value: str) -> str:
     return value
 
 
-def ask(ctx, question: str, document_id: str, conversation_id: str | None = None) -> dict:
+def ask(ctx, question: str, document_id: str, conversation_id: str | None = None, route=None) -> dict:
     question = (question or "").replace("\x00", "").strip()
     if not question:
         raise DocumentError("Enter a question.")
@@ -46,7 +46,9 @@ def ask(ctx, question: str, document_id: str, conversation_id: str | None = None
             gateway=ctx.gateway,
             repo=ctx.repo,
             document_id=document_id,
+            route=route,
         )
+    result["ai_route"] = route.public() if route is not None else None
     result["latency_ms"] = int((time.perf_counter() - started) * 1000)
     result["document_id"] = document_id
     result["filename"] = document["filename"]
@@ -122,6 +124,11 @@ def _attach_usage(result: dict, events: list[dict]) -> None:
         result["estimated_cost_note"] = "No cloud AI call was made for this answer."
     elif usage["estimated_cost_usd"] is None:
         result["estimated_cost_note"] = "A price or a token count was not available, so cost is unknown."
+    elif any(event.get("provider") == "openrouter" for event in events):
+        result["estimated_cost_note"] = (
+            "Sum of OpenRouter's reported charge and any Gemini embedding estimate. "
+            "Free OpenRouter models report $0. Gemini billing is not reported by its API."
+        )
     else:
         result["estimated_cost_note"] = (
             "Paid-tier list-price equivalent, including embedding calls. "

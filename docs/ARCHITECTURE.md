@@ -58,18 +58,83 @@ Lexical overlap is not called semantic retrieval. Questions that look like promp
   - a citation is missing, or is not verbatim in a retrieved chunk
   - the answer uses verdict language
   - the answer contains a number that is not in a cited excerpt
+  - the answer reports a conflict but the quotes state only one side, and the verifier cannot find the other side (see below)
+- **Conflicting clauses:** an answer that says terms conflict must quote at least two operative sentences. Headings and sentences that merely remark that clauses conflict do not count as a side. If only one side is quoted, the verifier looks in the already-retrieved evidence for one sentence that contains a figure named in the answer or in the quoted remark and shares at least two content words with it. That sentence is appended as a citation labeled "Added by the citation verifier". If no such sentence exists, the answer is rejected. Answers that say there is "no conflict" are not affected.
 - **Contract review:** one structured call returns a summary, fields, and risks. Every item is checked against the source.
   - Placeholder values such as "not specified" are rejected.
+  - A summary point that reports a conflict but quotes only one side is rejected. Review points are not completed by the verifier.
   - A "missing provision" claim is kept only if it is a known absence category, the keyword scan agrees, and no verified quote of that provision exists.
   - A rule absence finding is withdrawn when the model supplies a verified quote of the provision.
+  - The absence rules for confidentiality, dispute resolution, and intellectual property also accept common alternative wording, such as "proprietary information", "trade secrets", "courts located in", "submit to the jurisdiction of", "right, title and interest", and "becomes the property of". A contract with none of that wording is still flagged.
   - Rejected items are counted and shown.
   - If the call fails, the review falls back to rules and is labeled `rule_based_fallback`.
 
+## Providers and request-scoped AI routes
+
+Generation has two independent gateways:
+- **Gemini** (`services/llm_gateway.py`): the default provider. It handles both generation and embeddings.
+- **OpenRouter** (`services/openrouter_gateway.py`): generation only, using the `/api/v1/chat/completions` endpoint with a Bearer token and the existing HTTPX dependency. No SDK was added.
+
+`services/ai_session.py` builds an `AIRoute` for each request. The route names:
+- the generation gateway
+- the embedding gateway, if there is one
+- the retrieval method: `semantic` or `lexical`
+- whether lexical retrieval may replace failed embeddings
+- the key source: `admin` or `user`
+
+Where the route comes from:
+- **Without Studio headers:** the administrator's `.env` decides. Gemini is used unless `AI_PROVIDER=openrouter`.
+- **With Studio headers** (`X-AI-Provider`, `X-AI-Key`, `X-AI-Model`, `X-AI-Consent`, `X-AI-Retrieval`, `X-AI-Lexical-Fallback`): the route is built from them for that request and then discarded.
+- **Hosted mode:** the headers are ignored and AI stays off.
+
+```mermaid
+flowchart LR
+  browser[BrowserMemorySession] -->|headers per request| route[AIRoute]
+  env[AdminEnv] --> route
+  route --> retrieval{Retrieval}
+  retrieval -->|semantic| gemEmbed[GeminiEmbeddings]
+  retrieval -->|lexical| lexRank[LocalLexicalRank]
+  gemEmbed --> gen[Generator]
+  lexRank --> gen
+  gen -->|gemini| gemini[GeminiGenerate]
+  gen -->|openrouter| openrouter[OpenRouterChat]
+  gemini --> checks[CitationAndGroundingChecks]
+  openrouter --> checks
+  checks -->|pass| cloudAnswer[cloud_ai]
+  checks -->|fail| extractive[extractive_fallback]
+```
+
+Retrieval and generation are separate stages, and both providers go through the same grounding checks: schema validation, exact citations, number checks, verdict language, and abstention.
+- **Embedding stage fails:** the app raises `RetrievalUnavailable`. It then uses lexical ranking only if that was authorized; otherwise the answer becomes a labeled extractive fallback.
+- **Generation stage fails:** the answer becomes a labeled extractive fallback. The app never switches to another provider on its own.
+- **Lexical ranking finds no shared words:** the app abstains locally and sends nothing.
+
+OpenRouter specifics:
+- **Structured output:** requests send `response_format` with the JSON schema, and the prompt also states the schema. Free models vary in structured-output support, so JSON wrapped in prose or code fences is extracted and then validated as usual.
+- **Free-only response check:** in free-only mode, a response that names no serving model and reports no cost is discarded, because it cannot be verified as free.
+- **Errors:** each error becomes a fixed message: 401 key rejected, 402 insufficient credits, 404 model unavailable, 429 rate limit, 502/503 no provider, timeouts, malformed JSON, empty content, or an early stop. Text from the provider is never echoed back.
+- **Retries:** 408, 429, 502, and 503 are retried twice with backoff.
+
+AI Model Studio endpoints, all local-only (403 when hosted):
+- `GET /api/ai/providers`: status only, with no external call.
+- `POST /api/ai/models`: free-model discovery. It requires the consent header.
+- `POST /api/ai/test`: sends one synthetic prompt of up to 16 tokens. It requires the consent header.
+
 ## Observability
 
-`services/observability.py` collects one event per cloud call or retrieval step in a per-request context. Each event holds operation, model, status, HTTP status, attempts, latency, tokens (including thinking tokens), estimated cost, retrieval method, and chunk ids. Events are stored in the `ai_events` table and summarized on the analytics screen. They never contain the key, the question, or document text. Provider errors are reduced to their status enum. Cost is a paid-tier-equivalent estimate from `.env` prices. If any price or token count is missing, the estimate is null. Billed cost is always shown as unknown.
+`services/observability.py` collects one event per cloud call or retrieval step in a per-request context. Each event holds operation, model, status, HTTP status, attempts, latency, tokens (including thinking tokens), estimated cost, retrieval method, and chunk ids. Each event also records the provider, the key source (`admin` or `user`, never the key), the requested model, and the model that actually served the request. For OpenRouter, it also records the charge OpenRouter reported. Events are stored in the `ai_events` table and summarized by provider on the analytics screen. They never contain the key, the question, or document text. Provider errors are reduced to their status enum. Cost is a paid-tier-equivalent estimate from `.env` prices. If any price or token count is missing, the estimate is null. Billed cost is always shown as unknown.
 
 Schema changes are added with `ALTER TABLE` migrations on startup, so an existing `data/jurisavya.db` keeps its documents.
+
+## Evaluation scripts
+
+- `evaluation/evaluation_runner.py`: the deterministic golden set. No network.
+- `evaluation/live_evaluation.py`: the Gemini product pipeline against the extractive baseline. It makes network calls only with `--live`.
+- `evaluation/provider_comparison.py`: compares Gemini and OpenRouter generation on the same questions. Each question is retrieved once, with the same `top_k` and, for semantic retrieval, one shared query vector. Both providers then answer through `answer_question`, so the same checks and fallbacks apply. The original grader scores each answer.
+  - A provider is credited only for its own answers; an extractive fallback scores zero for that provider.
+  - Without `--live` it prints the plan and the embedding-cache status, and sends nothing.
+  - It refuses to save a report that contains either `.env` key.
+- `evaluation/replay_recorded.py`: feeds model outputs already saved in a live report back through the current verifier and the original grader. No model call. It shows how a verifier change treats past answers, not how a model would answer today.
 
 Chunk size stays configurable. On these short contracts, section boundaries matter more than filling a 400-word window, and the golden set is the check that the choice still finds the quoted lines.
 

@@ -129,16 +129,30 @@ def assess_risks(chunks: list[dict], filename: str) -> list[dict]:
     return unique
 
 
+CONFIDENTIALITY_WORDING = re.compile(
+    r"confidential|non-?public (business )?information|proprietary information|trade secrets?"
+    r"|keep [^.]{0,80}\bsecret\b|shall not disclose"
+)
+DISPUTE_WORDING = re.compile(
+    r"dispute resolution|arbitrat|mediation|exclusive jurisdiction|submit to the jurisdiction|\bvenue\b"
+    r"|courts? (located |sitting )?(in|of)\b"
+)
+IP_WORDING = re.compile(
+    r"intellectual property|work product|inventions|copyright|patent|rights?, title,? and interest"
+    r"|(become|becomes|remain|remains) the (sole |exclusive )?property of"
+)
+
+
 def absent_provisions(blob: str) -> list[str]:
-    """Provisions whose usual wording does not appear anywhere in the lower-cased text."""
+    """Provisions whose usual wording, including common plain-English variants, appears nowhere in the lower-cased text."""
     missing = []
-    if not re.search(r"confidentiality obligations|confidential information", blob):
+    if not CONFIDENTIALITY_WORDING.search(blob):
         missing.append("missing_confidentiality")
     if "governing law" not in blob and not re.search(r"governed by the laws?", blob):
         missing.append("unclear_governing_law")
-    if not re.search(r"dispute resolution|arbitration|exclusive jurisdiction", blob):
+    if not DISPUTE_WORDING.search(blob):
         missing.append("unclear_dispute_resolution")
-    if not re.search(r"intellectual property|work product|inventions", blob):
+    if not IP_WORDING.search(blob):
         missing.append("unclear_ip")
     return missing
 

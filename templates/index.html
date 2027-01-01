@@ -25,6 +25,7 @@
         <button type="button" data-screen="contract">Contract Intelligence</button>
         <button type="button" data-screen="risk">Risk Assessment</button>
         <button type="button" data-screen="analytics">Analytics and Evaluation</button>
+        <button type="button" data-screen="studio" id="studio-nav" class="hidden">AI Model Studio</button>
       </nav>
       <p class="sidebar-note">Evidence-backed review for fictional demonstration contracts. Findings are review priorities, not legal conclusions.</p>
     </aside>
@@ -149,6 +150,47 @@
             <p class="muted">Scores are computed on this request from the bundled fictional documents. They are not a live LLM benchmark.</p>
             <div id="evaluation-body"></div>
           </div>
+        </section>
+
+        <section class="screen" id="studio">
+          <p class="lead">Choose which cloud model answers questions and reviews contracts in this browser tab. Nothing is sent until you tick consent and press a button. Without an active session, the administrator's .env configuration applies.</p>
+          <div class="panel stack" id="studio-active"></div>
+          <form id="studio-form" class="panel stack studio-form" autocomplete="off">
+            <label>Provider
+              <select id="studio-provider">
+                <option value="gemini">Google Gemini</option>
+                <option value="openrouter">OpenRouter</option>
+              </select>
+            </label>
+            <fieldset>
+              <legend>API key</legend>
+              <label class="check"><input type="radio" name="studio-key-source" value="user" id="studio-key-user" checked> Use my own key for this tab</label>
+              <label class="check"><input type="radio" name="studio-key-source" value="admin" id="studio-key-admin"> <span id="studio-admin-label">Use the administrator key from .env</span></label>
+              <label>Your key
+                <input id="studio-key" type="password" autocomplete="off" spellcheck="false" autocapitalize="off" maxlength="512" placeholder="Kept in this tab's memory only">
+              </label>
+            </fieldset>
+            <label>Model
+              <select id="studio-model"></select>
+            </label>
+            <label>Retrieval
+              <select id="studio-retrieval">
+                <option value="semantic">Gemini semantic retrieval (embeddings)</option>
+                <option value="lexical">Local lexical retrieval (no embeddings)</option>
+              </select>
+            </label>
+            <label class="check"><input type="checkbox" id="studio-lexical-fallback"> If semantic retrieval fails, allow local lexical retrieval instead</label>
+            <p class="muted" id="studio-consent-text"></p>
+            <label class="check"><input type="checkbox" id="studio-consent"> I consent to sending synthetic text to the selected provider for requests from this tab.</label>
+            <div class="actions">
+              <button type="button" class="secondary" id="studio-discover">Discover free models</button>
+              <button type="button" class="secondary" id="studio-test">Test connection</button>
+              <button type="button" class="primary" id="studio-activate" disabled>Activate</button>
+              <button type="button" class="ghost" id="studio-disconnect">Disconnect</button>
+            </div>
+            <p class="muted" id="studio-key-policy"></p>
+          </form>
+          <div class="panel stack" id="studio-results"></div>
         </section>
       </main>
     </div>

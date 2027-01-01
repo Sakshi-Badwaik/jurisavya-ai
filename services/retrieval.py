@@ -1,4 +1,4 @@
-"""Lexical retrieval by default, with an optional grounded Gemini answer."""
+"""Lexical retrieval by default, with an optional grounded cloud answer from Gemini or OpenRouter."""
 
 from __future__ import annotations
 
@@ -10,9 +10,10 @@ from pydantic import BaseModel, ValidationError
 from config import ABSTAIN_MESSAGE
 from prompts.qa import QA_SCHEMA, build_qa_prompt
 from services import observability
+from services.ai_session import AIRoute, legacy_route
 from services.citations import build_citation, validate_citations
 from services.embeddings import check_vector, ensure_index, rank_chunks
-from services.errors import GatewayError, WriteNotAllowed
+from services.errors import GatewayError, RetrievalUnavailable, WriteNotAllowed
 from services.textutil import content_tokens, is_injection, normalize_space, split_sentences
 
 EXTRACTIVE_LABEL = (
@@ -27,6 +28,8 @@ VERDICT_PATTERN = re.compile(
     re.IGNORECASE,
 )
 NUMBER_PATTERN = re.compile(r"\d[\d,]*(?:\.\d+)?")
+CONFLICT_PATTERN = re.compile(r"\bconflict(s|ing)?\b|\bcontradict", re.IGNORECASE)
+NO_CONFLICT_PATTERN = re.compile(r"\b(no|not in|without) (conflict|contradiction)|do(es)? not (conflict|contradict)", re.IGNORECASE)
 
 
 class AICitationModel(BaseModel):
@@ -40,7 +43,16 @@ class QAResponse(BaseModel):
     citations: list[AICitationModel] = []
 
 
-def answer_question(*, question: str, chunks: list[dict], settings, gateway=None, repo=None, document_id: str | None = None) -> dict:
+def answer_question(
+    *,
+    question: str,
+    chunks: list[dict],
+    settings,
+    gateway=None,
+    repo=None,
+    document_id: str | None = None,
+    route: AIRoute | None = None,
+) -> dict:
     if is_injection(question):
         # Instruction-override attempts are refused locally and never sent to a model.
         result = _abstain()
@@ -49,26 +61,41 @@ def answer_question(*, question: str, chunks: list[dict], settings, gateway=None
         observability.record({"operation": "guardrail", "status": "blocked", "retrieval_method": "none"})
         return result
     lexical = lexical_answer(question, chunks, settings.top_k)
-    if not settings.ai_enabled or gateway is None:
+    if route is None:
+        route = legacy_route(settings, gateway)
+    if not route.enabled:
         _record_lexical(lexical)
         return lexical
     try:
-        return semantic_answer(
-            question=question,
-            chunks=chunks,
-            settings=settings,
-            gateway=gateway,
-            repo=repo,
-            document_id=document_id,
+        if route.retrieval == "lexical":
+            return lexical_generation(question=question, chunks=chunks, settings=settings, route=route)
+        try:
+            evidence, retrieved, embedded_now = semantic_retrieve(
+                question=question, chunks=chunks, settings=settings, route=route, repo=repo, document_id=document_id
+            )
+        except RetrievalUnavailable as exc:
+            if not route.allow_lexical_fallback:
+                raise
+            note = f"{exc} Lexical retrieval was used instead, as authorized."
+            observability.record({"operation": "fallback", "status": "fallback", "error": note, "retrieval_method": "lexical"})
+            result = lexical_generation(question=question, chunks=chunks, settings=settings, route=route)
+            result["retrieval_fallback_reason"] = note
+            return result
+        return grounded_answer(
+            question=question, evidence=evidence, retrieved=retrieved, route=route, retrieval="semantic", embedded_now=embedded_now
         )
     except (GatewayError, WriteNotAllowed) as exc:
+        # Never switch to another provider. The extractive quote is labeled with the reason.
         reason = str(exc)
-        observability.record({"operation": "fallback", "status": "fallback", "error": reason})
+        observability.record({"operation": "fallback", "status": "fallback", "error": reason, "provider": route.provider})
         _record_lexical(lexical)
         lexical["fallback_reason"] = reason
         lexical["mode_label"] = "extractive_fallback"
         lexical["retrieval"] = "lexical"
         lexical["cloud_used"] = False
+        lexical["generation_provider"] = route.provider
+        lexical["requested_model"] = route.requested_model
+        lexical["key_source"] = route.key_source
         return lexical
 
 
@@ -144,16 +171,35 @@ def lexical_answer(question: str, chunks: list[dict], top_k: int) -> dict:
 
 
 def semantic_answer(*, question: str, chunks: list[dict], settings, gateway, repo, document_id: str | None) -> dict:
+    """Gemini embeds and generates. Kept for callers that predate request-scoped routes."""
+    route = legacy_route(settings, gateway)
+    evidence, retrieved, embedded_now = semantic_retrieve(
+        question=question, chunks=chunks, settings=settings, route=route, repo=repo, document_id=document_id
+    )
+    return grounded_answer(
+        question=question, evidence=evidence, retrieved=retrieved, route=route, retrieval="semantic", embedded_now=embedded_now
+    )
+
+
+def semantic_retrieve(*, question: str, chunks: list[dict], settings, route: AIRoute, repo, document_id: str | None):
+    """Rank the selected document's chunks by Gemini embedding similarity."""
     if not document_id:
         raise GatewayError("Semantic retrieval needs a document id.")
     if any(chunk["document_id"] != document_id for chunk in chunks):
         raise GatewayError("Retrieval was asked to search outside the selected document.")
-    vectors, embedded_now = ensure_index(repo, gateway, settings, chunks, document_id)
-    query_vector = gateway.embed_query(question)
-    check_vector(query_vector, settings.embedding_dimensions)
+    if route.embedder is None:
+        raise RetrievalUnavailable("Semantic retrieval needs Gemini embeddings, which are not configured for this session.")
+    try:
+        vectors, embedded_now = ensure_index(repo, route.embedder, settings, chunks, document_id)
+        query_vector = route.embedder.embed_query(question)
+        check_vector(query_vector, settings.embedding_dimensions)
+    except RetrievalUnavailable:
+        raise
+    except (GatewayError, WriteNotAllowed) as exc:
+        raise RetrievalUnavailable(f"Semantic retrieval failed: {exc}") from exc
     ranked = rank_chunks(chunks, vectors, query_vector, settings.top_k)
     if not ranked:
-        raise GatewayError("Semantic retrieval returned no chunks.")
+        raise RetrievalUnavailable("Semantic retrieval returned no chunks.")
     retrieved = [
         {"chunk_id": chunk["id"], "score": round(score, 4), "section": chunk.get("section_label")}
         for score, chunk in ranked
@@ -167,18 +213,64 @@ def semantic_answer(*, question: str, chunks: list[dict], settings, gateway, rep
             "chunk_ids": [item["chunk_id"] for item in retrieved],
         }
     )
-    evidence = [chunk for _score, chunk in ranked]
-    generation = gateway.generate(build_qa_prompt(question, evidence), schema=QA_SCHEMA, operation="generate_answer")
+    return [chunk for _score, chunk in ranked], retrieved, embedded_now
+
+
+def lexical_rank(question: str, chunks: list[dict], top_k: int) -> list[tuple[float, dict]]:
+    """Chunks ranked by the share of question content words they contain. No network call."""
+    tokens = content_tokens(question)
+    if not tokens:
+        return []
+    scored = []
+    for chunk in chunks:
+        have = set(content_tokens(chunk["text"]))
+        matched = sum(1 for token in tokens if token in have)
+        if matched:
+            scored.append((matched / len(tokens), chunk))
+    scored.sort(key=lambda item: item[0], reverse=True)
+    return scored[:top_k]
+
+
+def lexical_generation(*, question: str, chunks: list[dict], settings, route: AIRoute) -> dict:
+    """Cloud generation over lexically ranked chunks. Nothing is embedded."""
+    ranked = lexical_rank(question, chunks, settings.top_k)
+    retrieved = [
+        {"chunk_id": chunk["id"], "score": round(score, 4), "section": chunk.get("section_label")}
+        for score, chunk in ranked
+    ]
+    observability.record(
+        {
+            "operation": "retrieve",
+            "status": "ok",
+            "retrieval_method": "lexical_rank",
+            "chunk_ids": [item["chunk_id"] for item in retrieved],
+        }
+    )
+    if not ranked:
+        # No shared content words: abstain locally instead of sending unrelated text to a model.
+        return _abstain()
+    return grounded_answer(
+        question=question, evidence=[chunk for _score, chunk in ranked], retrieved=retrieved, route=route, retrieval="lexical", embedded_now=0
+    )
+
+
+def grounded_answer(*, question: str, evidence: list[dict], retrieved: list[dict], route: AIRoute, retrieval: str, embedded_now: int) -> dict:
+    """Generate from retrieved evidence, then keep the answer only if every check passes."""
+    generation = route.generator.generate(build_qa_prompt(question, evidence), schema=QA_SCHEMA, operation="generate_answer")
     try:
         parsed = QAResponse.model_validate_json(parsed_json(generation.text))
     except (ValidationError, json.JSONDecodeError) as exc:
         raise GatewayError("The model returned JSON that did not match the expected answer format.") from exc
+    requested = generation.requested_model or route.requested_model
     common = {
-        "retrieval": "semantic",
+        "retrieval": retrieval,
         "mode_label": "cloud_ai",
         "cloud_used": True,
-        "generation_model": generation.model_version or settings.gemini_model,
-        "embedding_model": settings.gemini_embedding_model,
+        "generation_provider": getattr(generation, "provider", None) or route.provider,
+        "requested_model": requested,
+        "generation_model": generation.model_version or requested,
+        "embedding_model": route.embedding_model if retrieval == "semantic" else None,
+        "key_source": route.key_source,
         "retrieved_chunks": retrieved,
         "new_chunk_embeddings": embedded_now,
     }
@@ -203,7 +295,68 @@ def semantic_answer(*, question: str, chunks: list[dict], settings, gateway, rep
     problem = unsupported_content(answer, citations)
     if problem:
         raise GatewayError(problem)
+    citations, problem = complete_conflict_evidence(question, answer, citations, evidence)
+    if problem:
+        raise GatewayError(problem)
     return _result(answer=answer, abstained=False, citations=citations, **common)
+
+
+def reports_conflict(text: str) -> bool:
+    return bool(CONFLICT_PATTERN.search(text)) and not NO_CONFLICT_PATTERN.search(text)
+
+
+def operative_sentences(citations: list[dict]) -> set[str]:
+    """Sentences inside the quotes that state a term. Headings and remarks that terms conflict do not count."""
+    found = set()
+    for citation in citations:
+        for sentence in split_sentences(citation["excerpt"]):
+            for line in sentence.splitlines():
+                text = line.strip()
+                if text and not text.lower().startswith("section ") and not CONFLICT_PATTERN.search(text):
+                    found.add(normalize_space(text))
+    return found
+
+
+def complete_conflict_evidence(question: str, answer: str, citations: list[dict], evidence: list[dict]):
+    """An answer that reports a conflict must quote the clause for each side.
+
+    If only one side is quoted, the verifier may add the other side's clause from the retrieved
+    evidence: an operative sentence that carries a figure named in the answer or in a cited remark
+    and shares at least two content words with them. Added quotes are labeled. If no such sentence
+    exists, the answer is rejected rather than shown with one-sided evidence.
+    """
+    if not reports_conflict(answer):
+        return citations, None
+    quoted = operative_sentences(citations)
+    if len(quoted) >= 2:
+        return citations, None
+    remarks = " ".join(
+        line for item in citations for line in split_sentences(item["excerpt"]) if CONFLICT_PATTERN.search(line)
+    )
+    anchors = {number.replace(",", "") for number in NUMBER_PATTERN.findall(f"{answer} {remarks}")}
+    topic = set(content_tokens(f"{question} {answer} {remarks}"))
+    best = None
+    for chunk in evidence:
+        for sentence in split_sentences(chunk["text"]):
+            key = normalize_space(sentence)
+            if key in quoted or sentence.lower().startswith("section ") or CONFLICT_PATTERN.search(sentence) or is_injection(sentence):
+                continue
+            numbers = {number.replace(",", "") for number in NUMBER_PATTERN.findall(sentence)}
+            if not anchors & numbers:
+                continue
+            overlap = len(topic & set(content_tokens(sentence)))
+            if overlap >= 2 and (best is None or overlap > best[0]):
+                best = (overlap, sentence, chunk)
+    if best is None:
+        return citations, "The answer reports a conflict but quotes the clause for only one side."
+    added = build_citation(best[2], best[1])
+    if added is None:
+        return citations, "The answer reports a conflict but quotes the clause for only one side."
+    added["added_by"] = "verifier"
+    added["note"] = "Added by the citation verifier from the retrieved evidence: the other side of the reported conflict."
+    if len(quoted | {normalize_space(added["excerpt"])}) < 2:
+        return citations, "The answer reports a conflict but quotes the clause for only one side."
+    return citations + [added], None
 
 
 def unsupported_content(answer: str, citations: list[dict]) -> str | None:
@@ -255,6 +408,10 @@ def _result(**kwargs) -> dict:
         "generation_model": None,
         "embedding_model": None,
         "retrieved_chunks": [],
+        "generation_provider": None,
+        "requested_model": None,
+        "key_source": None,
+        "retrieval_fallback_reason": None,
     }
     base.update(kwargs)
     return base

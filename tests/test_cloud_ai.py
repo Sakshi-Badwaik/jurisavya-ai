@@ -20,7 +20,7 @@ LAW_TEXT = (
     "Contracting parties: Aster Supply LLC and Birch Buying Co.\n"
     "Section 1: Governing law\nThe governing law is the State of Texas.\n"
     "Section 2: Payment terms\nThe payment terms require payment within thirty (30) days.\n"
-    "Section 3: Secrecy\nEach party shall keep the other party's information secret for two (2) years.\n"
+    "Section 3: Discretion\nEach party shall treat the other party's pricing as private for two (2) years.\n"
 )
 
 
@@ -304,7 +304,7 @@ def test_document_instructions_are_not_quoted_or_obeyed(client, local_settings):
 def test_contract_review_keeps_only_verified_items(client, local_settings):
     document_id = _upload(client)
     law = _chunk_with(client, document_id, "State of Texas")
-    secret = _chunk_with(client, document_id, "secret")
+    secret = _chunk_with(client, document_id, "private")
     review = {
         "summary": [
             {"point": "Texas law governs.", "citations": [{"chunk_id": law["id"], "excerpt": "The governing law is the State of Texas."}]},
@@ -312,7 +312,7 @@ def test_contract_review_keeps_only_verified_items(client, local_settings):
         ],
         "fields": [
             {"key": "governing_law", "status": "extracted", "value": "State of Texas", "chunk_id": law["id"], "excerpt": "The governing law is the State of Texas."},
-            {"key": "confidentiality", "status": "extracted", "value": "Two years", "chunk_id": secret["id"], "excerpt": "Each party shall keep the other party's information secret for two (2) years."},
+            {"key": "confidentiality", "status": "extracted", "value": "Two years", "chunk_id": secret["id"], "excerpt": "Each party shall treat the other party's pricing as private for two (2) years."},
             {"key": "indemnification", "status": "extracted", "value": "Not specified", "chunk_id": law["id"], "excerpt": "The governing law is the State of Texas."},
             {"key": "liability", "status": "extracted", "value": "Unlimited", "chunk_id": law["id"], "excerpt": "Liability is unlimited."},
         ],
