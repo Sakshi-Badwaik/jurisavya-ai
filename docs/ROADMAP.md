@@ -25,7 +25,7 @@ Public cloud AI stays off until access control and abuse limits are designed and
 
 ## Release status
 
-`v1.0.0-rc.1` is the portfolio release candidate: the local product with optional Gemini and OpenRouter, and a hosted extractive demo prepared for Vercel. It is a demonstration, not a production legal service. Publishing it needs the owner's push and deploy, following [DEPLOYMENT.md](DEPLOYMENT.md).
+`v1.0.0` is the portfolio release: the local product with optional Gemini and OpenRouter, and a hosted extractive demo at [jurisavya-ai.vercel.app](https://jurisavya-ai.vercel.app/), verified on 1 January 2027. It is a demonstration, not a production legal service.
 
 ## Commercial roadmap (hypotheses)
 

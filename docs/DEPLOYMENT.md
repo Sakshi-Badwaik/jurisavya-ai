@@ -120,10 +120,10 @@ Build logs are under the deployment's **Build Logs**, and request errors are und
 
 ## 6. Post-deployment smoke tests
 
-Set `URL` to the deployment address (for example `https://jurisavya-ai.vercel.app`) and run:
+Set `URL` to the deployment address and run:
 
 ```bash
-URL=https://your-deployment.vercel.app
+URL=https://jurisavya-ai.vercel.app
 curl -s "$URL/api/health"                                   # "mode":"hosted", "ai_enabled":false
 curl -s "$URL/api/config"                                   # studio_enabled, uploads_enabled, ai_enabled all false
 curl -s "$URL/api/documents" | grep -o '"id":"[^"]*"'       # the three sample ids
@@ -159,10 +159,13 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST "$URL/api/ai/test" "${H[@]}" -d
 curl -s -o /dev/null -w '%{http_code}\n' -X POST "$URL/api/ai/models" "${H[@]}" -d '{}'       # 403
 curl -s -X POST "$URL/api/chat" "${H[@]}" \
   -d '{"document_id":"sample-mutual-nda","question":"What is the governing law?"}' | grep -o '"mode_label":"[^"]*"'   # extractive
-curl -s -o /dev/null -w '%{http_code}\n' -X DELETE "$URL/api/documents/sample-mutual-nda"       # 403
-curl -s -o /dev/null -w '%{http_code}\n' -X POST "$URL/api/documents/sample-mutual-nda/index"   # 403
-curl -s -o /dev/null -w '%{http_code}\n' -X POST "$URL/api/documents/upload" -F 'file=@sample_documents/employment-agreement.txt'   # 403
+printf 'x' > /tmp/smoke.txt
+curl -s -o /dev/null -w '%{http_code}\n' -X DELETE "$URL/api/documents/smoke-nonexistent-id"       # 403
+curl -s -o /dev/null -w '%{http_code}\n' -X POST "$URL/api/documents/smoke-nonexistent-id/index"   # 403
+curl -s -o /dev/null -w '%{http_code}\n' -X POST "$URL/api/documents/upload" -F 'file=@/tmp/smoke.txt'   # 403
 ```
+
+The hosted guard runs before any document lookup, so a made-up ID and a one-byte file still get 403. This keeps the check non-destructive on production even if the lockdown ever regressed.
 
 Then confirm in the Vercel dashboard that the project has no API-key variables, no storage, and no database integration.
 

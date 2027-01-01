@@ -50,6 +50,25 @@ Start the app (`python -m uvicorn app:app --reload`; use `--port 8001` if 8000 i
 12. **Not automated:** zoom to 200%, a screen reader pass (VoiceOver: Cmd+F5), and forced-colors mode.
 13. **Hosted:** `APP_MODE=hosted python -m uvicorn app:app --port 8002`; no Studio, no upload, Reset demo present, answers are extractive.
 
+## Production verification (v1.0.0, 2027-01-01)
+
+Deployment: [https://jurisavya-ai.vercel.app](https://jurisavya-ai.vercel.app/), built from `main` at `ed36048` (`v1.0.0-rc.1`). All checks were read-only; no live AI call was made.
+
+- [x] `/api/health` and `/api/config` report `mode: hosted`, `ai_enabled: false`, `studio_enabled: false`, `uploads_enabled: false`
+- [x] Content-Security-Policy, `nosniff`, `no-referrer`, and HSTS on the page, CSS, and JavaScript
+- [x] Studio (`/api/ai/test`, `/api/ai/models`, `/api/ai/providers`), upload, delete, and index return 403, even with fake key and consent headers; chat stays extractive with `cloud_used: false`
+- [x] No key patterns in the page, assets, or read-only API responses; `/.env`, `/.git/config`, `/data/jurisavya.db`, `/app.py`, and `/docs/` are not served
+- [x] Headless Chrome: 52 of 54 scripted checks passed on the first run. The two misses came from test timing and a citation that is already expanded, not from the app; rechecked directly, the citation toggles and the mobile menu opens and closes
+- [x] Every screen opens with the banner and disclaimer; AI Model Studio is absent; the library shows three samples with previews and no upload, delete, or index controls
+- [x] Copilot quotes the Delaware governing-law clause with a citation; "What is the weather on Mars?" returns Insufficient evidence
+- [x] Contract and Risk Intelligence work on all three samples; no safety score appears
+- [x] Model Benchmarking shows OpenRouter as "Not measured — network restricted"; the golden set runs 31 of 31
+- [x] At 390 px, no screen scrolls sideways
+- [x] No console errors, CSP violations, or failed requests
+- [x] Production matches a local hosted run (`VERCEL=1` with a decoy key) of the same commit: 11 API endpoints, the HTML, and both static assets are identical. Chat responses differ only in the random message ID.
+
+Not checked from outside the deployment: the Vercel dashboard's environment variables, storage, and integrations. The owner should confirm those in the dashboard, as step 7 of `docs/DEPLOYMENT.md` describes.
+
 ## Checkpoint
 
 - [ ] Docs updated (README, PORTFOLIO_CASE_STUDY, PRD, BUSINESS_CASE, ARCHITECTURE, DECISIONS, EVALUATION, RESPONSIBLE_AI, HANDOVER, DEMO_SCRIPT, DEPLOYMENT, ROADMAP, PRODUCT_EXPERIENCE)

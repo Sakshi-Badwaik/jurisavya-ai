@@ -16,7 +16,7 @@ Jurisavya AI is a contract review workspace. A reviewer picks one contract and g
 - **Measured:** the release candidate passes 186 automated tests, a 31-case golden set, 89 browser acceptance checks, and a 27-check hosted smoke test, all without network access.
 - **Hypothesis:** a visible quote and a reliable "not found" make a first-pass review faster and easier to trust.
 
-The public demo is deliberately limited: it calls no model and accepts no uploads.
+The public demo at [jurisavya-ai.vercel.app](https://jurisavya-ai.vercel.app/) is deliberately limited: it calls no model and accepts no uploads.
 
 ## 2. Customer problem
 
@@ -192,6 +192,8 @@ AI Analytics records each cloud call: provider, requested and served model, late
 For the release, `scripts/hosted_bundle_smoke.py` copies only the files Vercel would bundle into a read-only folder and runs the app there with decoy keys that must be ignored: 27 of 27 checks pass, nothing is written, and no database is created.
 
 Automated tests: 186 (95 offline and deterministic, 91 against mocked providers), with no network access.
+
+**Measured, production (1 January 2027):** the deployed demo at [jurisavya-ai.vercel.app](https://jurisavya-ai.vercel.app/) passed read-only smoke tests. Every screen opened, the banner and disclaimer showed, Copilot quoted the governing-law clause with a citation and abstained on an off-topic question, all three samples reviewed, the golden set ran 31 of 31, and the 390 px layout had no sideways scroll. Studio, upload, delete, and index requests returned 403 even with fake key and consent headers. There were no console errors, and API responses matched a local hosted run of the same commit.
 
 ## 17. Success metrics and North Star
 

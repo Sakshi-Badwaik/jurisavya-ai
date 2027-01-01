@@ -4,7 +4,7 @@
 
 Jurisavya AI is an evidence-backed contract review workspace, built as an AI product management portfolio project. It answers questions about a contract, extracts key provisions, and flags potential risks, and every result either quotes the contract or says that nothing was found. It runs fully offline without an API key, and can use Google Gemini or OpenRouter when you choose to.
 
-> **Live demo:** _URL to be added after the Vercel deployment is verified._ The public demo is extractive and rule-based only: no AI model is called, and uploads are off. Cloud AI and semantic RAG run in the local version.
+> **Live demo:** [jurisavya-ai.vercel.app](https://jurisavya-ai.vercel.app/) (verified 1 Jan 2027). The public demo is extractive and rule-based only: no AI model is called, and uploads are off. Cloud AI and semantic RAG run in the local version.
 
 > **Not legal advice.** Jurisavya AI provides AI-assisted document analysis and legal information. It is not a substitute for advice from a qualified legal professional. All findings should be independently reviewed. Every document in this repository is fictional.
 
@@ -184,6 +184,8 @@ Live evaluations never run automatically. They need keys, explicit approval, and
 ## Deployment
 
 The public demo targets Vercel's native FastAPI support: `app.py` exposes `app`, `.python-version` is 3.14, and `vercel.json` only trims tests, docs, and scripts from the function bundle. Environment: `APP_MODE=hosted`, `AI_ENABLED=false`, no API keys, no database. Step-by-step runbook: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+
+The production deployment at [jurisavya-ai.vercel.app](https://jurisavya-ai.vercel.app/) passed the post-deployment smoke tests on 1 Jan 2027. It reports hosted mode with AI off, refuses Studio, upload, delete, and index requests with 403 even when fake key and consent headers are sent, serves the security headers on pages and assets, and shows no browser console errors. Its API responses, page, and static assets match a local hosted-mode run of the same commit.
 
 ## Limitations
 

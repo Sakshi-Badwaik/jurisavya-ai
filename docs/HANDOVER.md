@@ -133,6 +133,11 @@ No live API call was made, OpenRouter was not retried, and the held-out split wa
 - **Results:** 186 tests passed (95 offline, 91 mocked); golden 31/31; dev 13/13; original extractive set 14/25; replay 17/17; hosted bundle smoke 27/27; browser 89/89.
 - **Next owner steps:** push `main` and the `v1.0.0-rc.1` tag, then follow `docs/DEPLOYMENT.md`. Add the live URL to the README after the post-deployment checks pass.
 
+## v1.0.0 production release (2027-01-01)
+
+`main` and `v1.0.0-rc.1` were pushed, and Vercel deployed `ed36048` to [https://jurisavya-ai.vercel.app](https://jurisavya-ai.vercel.app/). Read-only post-deployment checks passed and matched a local hosted run; results are in `docs/RELEASE_CHECKLIST.md`. No live AI call was made and no code changed. The docs now carry the live URL, and the runbook's write-refusal checks use a made-up document ID so they cannot touch a real sample.
+- **Owner steps:** confirm in the Vercel dashboard that only `APP_MODE` and `AI_ENABLED` are set and that no storage or integrations exist, then push the release commit and the `v1.0.0` tag.
+
 ## Gemini cloud demo
 
 These steps need the restored Gemini settings listed under Cloud configuration.
