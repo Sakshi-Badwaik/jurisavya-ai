@@ -273,7 +273,7 @@ class Browser:
 
 def start_server(env_overrides: dict, tmp: Path) -> tuple[subprocess.Popen, str]:
     port = free_port()
-    env = {**os.environ, "APP_MODE": "local", "VERCEL": "", "AI_ENABLED": "false", "SEED_SAMPLES": "true",
+    env = {**os.environ, "APP_MODE": "local", "VERCEL": "", "AI_ENABLED": "false", "HOSTED_BYOK_ENABLED": "", "SEED_SAMPLES": "true",
            "DATABASE_PATH": str(tmp / f"browser-{port}.db"), **env_overrides}
     proc = subprocess.Popen(
         [sys.executable, "-m", "uvicorn", "app:app", "--port", str(port), "--log-level", "warning"],
@@ -468,6 +468,28 @@ def run_local(browser: Browser, results: list, shots: dict) -> None:
     check("No API key in browser storage, cookies, or URL", FAKE_KEY not in storage)
     check("No API key in any request URL", not any(FAKE_KEY in (r["url"] or "") for r in b.requests))
 
+    # v1.1 Copilot modes. The tab is in extractive mode here, so General Legal Knowledge has no provider.
+    check("Copilot offers three modes", b.js("[...document.querySelectorAll('[data-copilot-mode]')].filter((n) => !n.classList.contains('hidden')).length === 3"))
+    b.js("document.querySelector('input[name=copilot-mode][value=knowledge]').click()")
+    check("Knowledge mode hides the document picker", b.wait("document.querySelector('#copilot-document-block').classList.contains('hidden') && document.querySelectorAll('#knowledge-suggestions .chip').length >= 3"))
+    b.js("document.querySelector('#question').value = 'What is litigation?'; document.querySelector('#chat-form').requestSubmit()")
+    check("Knowledge without a provider says so instead of answering", b.wait("document.querySelector('#chat-log').textContent.includes('No AI answer') && document.querySelector('#chat-log').textContent.includes('needs a connected AI provider')", 15))
+    knowledge = {
+        "answer": "Litigation is the process of resolving a dispute through the courts.", "abstained": False, "mode_label": "general_knowledge",
+        "scope_label": "General legal information. Not derived from your selected contract. Not legal advice.", "grounding": "none",
+        "retrieval": "none", "citations": [], "generation_provider": "openrouter", "requested_model": "openrouter/free",
+        "generation_model": "example/free-model", "latency_ms": 12, "message_id": "k-1", "conversation_id": None, "persisted": False, "ai_usage": {},
+        "messages": [{"role": "user", "content": "What is litigation?"},
+                     {"id": "k-1", "role": "assistant", "content": "Litigation is the process of resolving a dispute through the courts.", "mode_label": "general_knowledge", "retrieval": "none", "citations": []}],
+    }
+    b.mock({"/api/knowledge": knowledge})
+    b.js("document.querySelector('#question').value = 'What is litigation?'; document.querySelector('#chat-form').requestSubmit()")
+    check("General answer is labeled and carries no citations", b.wait("document.querySelector('#chat-log').textContent.includes('General legal information') && document.querySelector('#chat-log').textContent.includes('Not legal advice')", 15)
+          and b.js("document.querySelectorAll('#chat-log article.assistant:last-of-type details.citation').length === 0"))
+    b.unmock()
+    b.js("document.querySelector('input[name=copilot-mode][value=document]').click()")
+    check("Switching back restores the document picker", b.wait("!document.querySelector('#copilot-document-block').classList.contains('hidden')"))
+
     # Analytics, benchmarking, responsible AI
     b.js("document.querySelector('.nav-item[data-screen=analytics]').click()")
     check("AI Analytics renders usage and cost", b.wait("document.querySelector('#analytics-body').textContent.includes('Actual billed cost')"))
@@ -577,6 +599,36 @@ def run_hosted(browser: Browser, results: list, shots: dict) -> None:
     shots["hosted_library"] = b.shot("hosted-library")
 
 
+def run_hosted_byok(browser: Browser, results: list, shots: dict) -> None:
+    def check(name: str, ok: bool, detail: str = "") -> None:
+        results.append({"check": f"Hosted BYOK: {name}", "passed": bool(ok), "detail": detail})
+
+    b = browser
+    b.viewport(1440, 900)
+    b.open()
+    check("Mode label invites your own key", b.wait("document.querySelector('#mode-pill').textContent.includes('bring your own key')"))
+    check("Banner says the operator's keys are never used", b.js("(() => { const n = document.querySelector('#portfolio-banner'); return !n.classList.contains('hidden') && n.textContent.includes(\"operator's keys are never used\"); })()"))
+    check("AI Model Studio is visible", b.js("!document.querySelector('#studio-nav').classList.contains('hidden')"))
+    check("Upload action stays hidden", b.js("[...document.querySelectorAll('[data-local-only]')].every((n) => n.classList.contains('hidden'))"))
+    b.js("document.querySelector('.nav-item[data-screen=studio]').click()")
+    check("Studio hides the administrator key option", b.wait("document.querySelector('#studio-admin-option').classList.contains('hidden') && !document.querySelector('#studio-hosted-note').classList.contains('hidden')"))
+    check("Studio offers lexical retrieval only", b.js("document.querySelector('#studio-retrieval option[value=semantic]').disabled && document.querySelector('#studio-retrieval').value === 'lexical'"))
+    no_key = b.js("fetch('/api/ai/test', {method: 'POST', headers: {'X-AI-Provider': 'openrouter', 'X-AI-Consent': 'granted', 'X-AI-Retrieval': 'lexical'}}).then((r) => r.status)")
+    check("Studio API refuses a request without the user's key", no_key == 400, str(no_key))
+    chat = b.js("fetch('/api/chat', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({document_id: 'sample-mutual-nda', question: 'What is the governing law?'})}).then((r) => r.json()).then((p) => p.mode_label)")
+    check("Without a key, chat stays extractive", chat == "extractive", str(chat))
+    status = b.js("(() => { const form = new FormData(); form.append('file', new File(['SYNTHETIC test text'], 'hosted.txt', {type: 'text/plain'})); return fetch('/api/documents/upload', {method: 'POST', body: form}).then((r) => r.status); })()")
+    check("Upload API is still refused", status == 403, str(status))
+    b.js("document.querySelector('.nav-item[data-screen=copilot]').click()")
+    check("Copilot offers three modes", b.wait("[...document.querySelectorAll('[data-copilot-mode]')].filter((n) => !n.classList.contains('hidden')).length === 3"))
+    b.js("document.querySelector('input[name=copilot-mode][value=knowledge]').click()")
+    b.js("document.querySelector('#question').value = 'What is litigation?'; document.querySelector('#chat-form').requestSubmit()")
+    check("Knowledge without a key points to AI Model Studio", b.wait("document.querySelector('#chat-log').textContent.includes('No AI answer') && [...document.querySelectorAll('#chat-log button')].some((n) => n.textContent === 'Open AI Model Studio')", 15))
+    shots["hosted_byok_copilot"] = b.shot("hosted-byok-copilot", full=False)
+    storage = b.js("JSON.stringify([Object.assign({}, localStorage), Object.assign({}, sessionStorage), document.cookie, location.href])")
+    check("No key material in browser storage", "fake-operator" not in storage)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--chrome", default=CHROME)
@@ -595,6 +647,8 @@ def main() -> int:
         for mode, overrides, runner in (
             ("local", {}, run_local),
             ("hosted", {"VERCEL": "1", "AI_ENABLED": "true", "GEMINI_API_KEY": "fake-hosted-key-should-be-ignored"}, run_hosted),
+            ("hosted-byok", {"VERCEL": "1", "HOSTED_BYOK_ENABLED": "true", "AI_ENABLED": "true",
+                             "OPENROUTER_API_KEY": "fake-operator-key-never-used", "GEMINI_API_KEY": "fake-operator-gemini-key"}, run_hosted_byok),
         ):
             server, base = start_server(overrides, Path(tmp))
             browser = Browser(args.chrome, base, shots_dir)
@@ -610,9 +664,10 @@ def main() -> int:
                 server.terminate()
                 server.wait(10)
     # The hosted scenario deliberately calls refused write endpoints; Chrome logs those 403s as resource errors.
-    console = [line for line in console if not (line.startswith("[hosted]") and "status of 403" in line)]
+    # The BYOK scenario also calls the Studio API without a key on purpose, which returns 400.
+    console = [line for line in console if not (line.startswith("[hosted") and ("status of 403" in line or "status of 400" in line))]
     results.append({"check": "No JavaScript console errors or CSP violations", "passed": not console, "detail": "; ".join(console[:10])})
-    unexpected = [line for line in failed if "/api/documents/upload" not in line and not (line.startswith("[hosted]") and ("403" in line or "405" in line))]
+    unexpected = [line for line in failed if "/api/documents/upload" not in line and not (line.startswith("[hosted") and any(code in line for code in ("403", "405", "400")))]
     results.append({"check": "No broken links, assets, or failed requests", "passed": not unexpected, "detail": "; ".join(unexpected[:10])})
     passed = sum(item["passed"] for item in results)
     report = {

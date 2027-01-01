@@ -31,7 +31,9 @@ The corpus is three short fictional contracts plus whatever the owner uploads lo
 
 ## Local and hosted modes
 
-`VERCEL` or `APP_MODE=hosted` selects `SampleRepository`, which re-reads the three files for each request and raises on every write. Any other setting uses `SqliteRepository`. Cloud AI is forced off in hosted mode even if a key is present in the environment. The config endpoint never returns the key.
+`VERCEL` or `APP_MODE=hosted` selects `SampleRepository`, which re-reads the three files for each request and raises on every write. Any other setting uses `SqliteRepository`. Cloud AI is forced off in hosted mode even if a key is present in the environment; hosted mode does not even load `GEMINI_API_KEY` or `OPENROUTER_API_KEY`. The config endpoint never returns a key.
+
+v1.1 adds one hosted exception, `HOSTED_BYOK_ENABLED=true` (off by default; ignored in local mode). With it, a hosted request that carries the user's own key, provider, and consent headers gets a request-scoped route with lexical retrieval. There is no administrator default and no operator-key fallback. `services/rate_limit.py` limits such requests per client IP, per instance; it is not a distributed limit.
 
 ## Vercel deployment architecture
 
@@ -42,7 +44,7 @@ flowchart LR
   fn --> static[static/ and templates/ served by FastAPI]
   fn --> samples[sample_documents/ via SampleRepository, read-only]
   fn --> saved[evaluation/results/*.json, read-only]
-  fn -. never .-> providers[Gemini / OpenRouter]
+  fn -. only with HOSTED_BYOK_ENABLED and the user's own key .-> providers[Gemini / OpenRouter]
   fn -. never .-> disk[(SQLite or any write)]
 ```
 
@@ -73,6 +75,7 @@ Lexical overlap is not called semantic retrieval. Questions that look like promp
 - **Cache:** vectors are stored in the SQLite `embeddings` table, keyed by chunk, model, and dimensions. Each row also records the input format and a hash of the chunk text. A vector is reused only if all four match, so a changed model, dimension, format, or chunk text makes it stale.
 - **Validation:** a returned vector must have the configured length, contain only finite values, and not be all zeros. Search runs over the selected document's chunks only.
 - **Indexing:** missing vectors are filled in on the first semantic question, one chunk at a time, saving as they arrive. `POST /api/documents/{id}/index?force=true` rebuilds the whole document in memory and swaps it in one transaction, so a failure leaves the previous vectors. In hosted mode the endpoint returns 403.
+- **Hosted semantic retrieval is not used.** The hosted bundle has no SQLite vector cache, and re-embedding every chunk on every question would spend the visitor's quota and add latency. Hosted BYOK therefore uses lexical ranking over the bundled contracts. Precomputed embeddings in the read-only bundle remain a possible later option; they are not in this build.
 
 ## Grounded generation and contract review
 
@@ -130,7 +133,7 @@ Generation has two independent gateways:
 Where the route comes from:
 - **Without Studio headers:** the administrator's `.env` decides. Gemini is used unless `AI_PROVIDER=openrouter`.
 - **With Studio headers** (`X-AI-Provider`, `X-AI-Key`, `X-AI-Model`, `X-AI-Consent`, `X-AI-Retrieval`, `X-AI-Lexical-Fallback`): the route is built from them for that request and then discarded.
-- **Hosted mode:** the headers are ignored and AI stays off.
+- **Hosted mode:** the headers are ignored and AI stays off, unless `HOSTED_BYOK_ENABLED=true`. Then the headers must include the user's key (no operator fallback) and lexical retrieval, and the request passes the per-instance rate limit.
 - **`X-AI-Mode: extractive`:** sent after the user picks "Continue in extractive mode". The route is disabled for that request even if the administrator enabled cloud AI.
 
 ```mermaid
@@ -159,6 +162,17 @@ OpenRouter specifics:
 - **Structured output:** requests send `response_format` with the JSON schema, and the prompt also states the schema. Free models vary in structured-output support, so JSON wrapped in prose or code fences is extracted and then validated as usual.
 - **Free-only response check:** in free-only mode, a response that names no serving model and reports no cost is discarded, because it cannot be verified as free.
 - **Errors:** each error becomes a fixed message: 401 key rejected, 402 insufficient credits, 404 model unavailable, 429 rate limit, 502/503 no provider, timeouts, malformed JSON, empty content, or an early stop. Text from the provider is never echoed back.
+
+## General Legal Knowledge (v1.1)
+
+`POST /api/knowledge` takes a question and no document. It uses the same request-scoped route as the copilot, so it needs a connected provider; without one it returns `knowledge_unavailable` and calls nothing. `services/knowledge.py`:
+- refuses instruction-override questions locally, as the copilot does
+- sends only the question, with `prompts/knowledge.py`, asking for JSON `{in_scope, answer}` and forbidding named authorities, specific legal figures, and advice
+- withholds an answer (`knowledge_withheld`) that matches patterns for statutes, section numbers, case names, reporter citations, time limits, amounts, percentages, verdicts, or advice
+- labels every answer with `scope_label`, `grounding: "none"`, `retrieval: "none"`, and no citations
+- never falls back to a document quote, because a quote would not answer a general question
+
+The operation is logged as `generate_explanation`, so tokens, latency, and cost appear in AI Analytics alongside other calls.
 
 ## Failure classification
 

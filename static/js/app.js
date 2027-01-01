@@ -1,7 +1,8 @@
 "use strict";
 
-// AI Model Studio session. Memory only: never written to sessionStorage, localStorage, cookies, or URLs.
-const ai = { session: null, testedFingerprint: null, providers: null, extractiveOnly: false };
+// AI Settings session, workspace access code, and hosted session documents.
+// Memory only: never written to sessionStorage, localStorage, cookies, or URLs.
+const ai = { session: null, testedFingerprint: null, providers: null, extractiveOnly: false, token: null, authorized: false, workspaceKeys: {} };
 
 const PROVIDER_NAME = { gemini: "Google Gemini", openrouter: "OpenRouter", extractive: "Extractive (no model)" };
 const ONBOARDING_KEY = "jurisavya.onboarding.v1";
@@ -24,9 +25,15 @@ const state = {
   risk: null,
   riskFilter: { severity: "all", category: "all" },
   summary: null,
-  bench: null,
+
   walkthrough: null,
+  copilotMode: "document",
+  threads: { knowledge: [], document: [] },
+  sessionDocs: {},
 };
+
+const KNOWLEDGE_EXAMPLES = ["What is indemnification?", "What does force majeure mean?", "How does a limitation of liability clause work?"];
+const MAX_AGENT_HISTORY = 12;
 
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => Array.from(document.querySelectorAll(selector));
@@ -55,7 +62,8 @@ function setStatus(message, kind) {
   node.className = `status${kind === true || kind === "error" ? " is-error" : kind === "ok" ? " is-ok" : ""}`;
 }
 
-async function api(path, options) {
+async function api(path, options = {}) {
+  if (ai.token) options = { ...options, headers: { ...(options.headers || {}), "X-Workspace-Token": ai.token } };
   const response = await fetch(path, options);
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
@@ -141,7 +149,7 @@ function settleConfirm() {
   if (resolve) resolve($("#confirm-dialog").returnValue === "confirm");
 }
 
-// Session-only figures for the hosted demo. They never hold keys or document text.
+// Session-only figures for the hosted workspace. They never hold keys or document text.
 function emptySession() {
   return { questions: 0, answered: 0, insufficient: 0, latencies: [], positive: 0, negative: 0, contracts: 0, risks: 0, severity: { High: 0, Medium: 0, Low: 0 }, activity: [] };
 }
@@ -162,31 +170,44 @@ function hosted() {
   return state.config && state.config.mode === "hosted";
 }
 
-// Operating mode, described the same way everywhere.
+function uploadMode() {
+  if (!state.config) return null;
+  if (state.config.uploads_enabled) return "local";
+  if (state.config.session_documents && ai.authorized) return "session";
+  return null;
+}
+
+// Operating mode and AI connection, described the same way everywhere.
+function workspaceLabel() {
+  const config = state.config;
+  if (config.mode === "local") return "Local workspace";
+  if (config.workspace_protected) return ai.authorized ? "Hosted workspace · unlocked" : "Hosted workspace · locked";
+  return "Public workspace";
+}
+
 function currentRoute() {
   const config = state.config;
-  if (!config) return { kind: "loading", label: "Loading mode", short: "Loading mode" };
-  if (config.mode === "hosted") {
-    return { kind: "hosted", label: "Hosted demo · extractive answers and rule-based review · no cloud AI", short: "Hosted demo · extractive" };
-  }
+  if (!config) return { kind: "loading", label: "Loading", short: "Loading" };
+  const where = workspaceLabel();
   if (ai.extractiveOnly) {
-    return { kind: "extractive", label: "Extractive mode chosen for this tab · no cloud AI calls", short: "Extractive · chosen for this tab" };
+    return { kind: "extractive", label: `${where} · extractive answers chosen for this tab · no AI calls`, short: "Extractive · no AI" };
   }
   if (ai.session) {
-    const retrieval = ai.session.retrieval === "semantic" ? "Gemini semantic retrieval" : "local lexical retrieval";
+    const retrieval = ai.session.retrieval === "semantic" ? "Gemini semantic retrieval" : "lexical retrieval";
+    const key = ai.session.keySource === "user" ? "your key" : config.mode === "local" ? ".env key" : "workspace key";
     return {
       kind: "studio",
       provider: ai.session.provider,
-      label: `Studio session · ${PROVIDER_NAME[ai.session.provider]} ${ai.session.model || "default model"} · ${retrieval}`,
-      short: `${PROVIDER_NAME[ai.session.provider]} · Studio session`,
+      label: `${where} · ${PROVIDER_NAME[ai.session.provider]} ${ai.session.model || "default model"} connected with ${key} · ${retrieval}`,
+      short: `${PROVIDER_NAME[ai.session.provider]} connected`,
     };
   }
   if (config.ai_enabled) {
     const retrieval = config.semantic_retrieval_available ? "Gemini semantic retrieval" : "local lexical retrieval";
     const provider = PROVIDER_NAME[config.ai_provider] || config.ai_provider;
-    return { kind: "admin", provider: config.ai_provider, label: `Cloud AI from .env · ${provider} ${config.model || ""} · ${retrieval}`, short: `${provider} · cloud AI` };
+    return { kind: "admin", provider: config.ai_provider, label: `${where} · ${provider} ${config.model || ""} from .env · ${retrieval}`, short: `${provider} · .env` };
   }
-  return { kind: "extractive", label: "Local · extractive answers and rule-based review · no cloud AI", short: "Local · extractive" };
+  return { kind: "extractive", label: `${where} · no AI connected · extractive answers and rule-based review`, short: config.mode === "local" ? "Local · no AI connected" : `${config.workspace_protected && !ai.authorized ? "Locked" : "Hosted"} · no AI connected` };
 }
 
 function refreshModeText() {
@@ -195,7 +216,21 @@ function refreshModeText() {
   pill.textContent = route.short;
   pill.title = route.label;
   $("#overview-mode").textContent = route.label;
-  $("#copilot-route").textContent = `Answers from: ${route.label}`;
+  pill.dataset.kind = route.kind;
+  const knowledge = state.copilotMode === "knowledge";
+  const agent = ai.session ? `${PROVIDER_NAME[ai.session.provider]} ${ai.session.model || "default model"}` : state.config && state.config.ai_enabled ? `${PROVIDER_NAME[state.config.ai_provider]} from .env` : null;
+  $("#copilot-route").textContent = knowledge
+    ? `Agent: ${agent || "no provider connected. Connect one in AI Settings."}`
+    : route.kind === "extractive"
+      ? "Answers: extractive quotes from the selected document (no AI connected)."
+      : `Answers: ${agent}, grounded in the selected document, with extractive fallback.`;
+  $("#copilot-scope").textContent = knowledge
+    ? "General legal information only. Your documents are not sent. No citations. Not legal advice."
+    : "Answers come only from the selected document and cite it. If it does not support an answer, the copilot says so. Not legal advice.";
+}
+
+function copilotHeaders() {
+  return aiHeaders();
 }
 
 function aiHeaders() {
@@ -222,8 +257,6 @@ const RENDERERS = {
   library: () => { renderLibrary(); renderIndex(); },
   contract: () => syncSelects(),
   risk: () => syncSelects(),
-  analytics: () => renderAnalytics(),
-  benchmarks: () => renderBenchmarks(),
   studio: () => renderStudio(),
   responsible: () => renderCapabilities(),
 };
@@ -280,7 +313,7 @@ const RECOVERY = {
     $("#studio-key").value = "";
     refreshModeText();
     renderStudioActive();
-    setStatus("Extractive mode for this tab. No cloud provider is called until you allow cloud AI again in AI Model Studio.", "ok");
+    setStatus("Extractive mode for this tab. No cloud provider is called until you allow cloud AI again in AI Settings.", "ok");
   },
 };
 
@@ -307,6 +340,40 @@ function isSample(documentItem) {
   return documentItem.id.startsWith("sample-") || documentItem.source === "bundle" || documentItem.source === "sample";
 }
 
+function isSession(documentItem) {
+  return Boolean(documentItem) && documentItem.source === "session";
+}
+
+function sourceBadge(item) {
+  if (isSample(item)) return badge("Example", "badge-sample");
+  return badge(isSession(item) ? "Uploaded · this tab" : "Uploaded", "badge-upload");
+}
+
+function documentLabel(item) {
+  return isSample(item) ? `${item.filename} (example)` : item.filename;
+}
+
+// Session documents travel with each request; the server keeps nothing between requests.
+function sessionPayload(id) {
+  const held = state.sessionDocs[id];
+  return {
+    id,
+    filename: held.document.filename,
+    chunks: held.chunks.map((chunk) => ({
+      chunk_index: chunk.chunk_index,
+      text: chunk.text,
+      page: chunk.page,
+      paragraph: chunk.paragraph,
+      section: chunk.section,
+      locators: chunk.locators || [],
+    })),
+  };
+}
+
+function jsonPost(path, body, headers = {}) {
+  return api(path, { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body) });
+}
+
 function selectedDocument() {
   return state.documents.find((item) => item.id === state.selectedId) || null;
 }
@@ -318,8 +385,14 @@ function syncSelects() {
       select.append(new Option("No documents", ""));
       return;
     }
-    state.documents.forEach((item) => {
-      select.append(new Option(isSample(item) ? `${item.filename} (sample)` : item.filename, item.id));
+    const uploads = state.documents.filter((item) => !isSample(item));
+    const examples = state.documents.filter(isSample);
+    [["Uploaded", uploads], ["Examples", examples]].forEach(([label, items]) => {
+      if (!items.length) return;
+      const group = document.createElement("optgroup");
+      group.label = label;
+      items.forEach((item) => group.append(new Option(documentLabel(item), item.id)));
+      select.append(group);
     });
     select.value = state.selectedId;
   });
@@ -328,7 +401,8 @@ function syncSelects() {
 function selectDocument(id) {
   if (id === state.selectedId) return;
   state.selectedId = id;
-  state.messages = [];
+  state.threads.document = [];
+  if (state.copilotMode === "document") state.messages = state.threads.document;
   state.conversationId = null;
   state.contract = null;
   state.risk = null;
@@ -338,17 +412,25 @@ function selectDocument(id) {
 }
 
 async function refreshDocuments() {
-  const payload = await api("/api/documents");
-  state.documents = payload.documents;
+  if (!state.serverDocuments) state.serverDocuments = (await api("/api/documents")).documents;
+  const held = Object.values(state.sessionDocs).map((item) => item.document);
+  state.documents = [...held, ...state.serverDocuments];
   if (!state.documents.some((item) => item.id === state.selectedId)) {
     const sample = state.documents.find((item) => item.id === SAMPLE_ID);
     state.selectedId = sample ? sample.id : state.documents[0] ? state.documents[0].id : "";
   }
   syncSelects();
   renderLibrary();
+  renderRecentDocuments();
+}
+
+async function reloadServerDocuments() {
+  state.serverDocuments = null;
+  await refreshDocuments();
 }
 
 async function documentDetail(id) {
+  if (state.sessionDocs[id]) return state.sessionDocs[id];
   if (!state.details[id]) state.details[id] = await api(`/api/documents/${id}`);
   return state.details[id];
 }
@@ -367,8 +449,7 @@ async function renderOverview() {
   } catch (error) {
     kpis.replaceChildren(el("p", "error", error.message));
   }
-  renderReadiness();
-  renderReportLinks();
+  renderUploadAvailability();
 }
 
 function kpi(label, value, detail) {
@@ -387,7 +468,7 @@ function renderKpis(usage, note) {
   const counts = documentCounts();
   const severity = usage.severity || {};
   $("#kpi-grid").replaceChildren(
-    kpi("Documents", counts.total, `${counts.samples} bundled samples · ${counts.uploaded} uploaded`),
+    kpi("Documents", counts.total, `${counts.uploaded} uploaded · ${counts.samples} examples`),
     kpi("Contracts reviewed", usage.contracts_reviewed),
     kpi("Potential risks flagged", usage.risks_identified, `High ${severity.High || 0} · Medium ${severity.Medium || 0} · Low ${severity.Low || 0}`),
     kpi("Questions asked", usage.questions_asked, `${usage.answers_returned} answered · ${usage.insufficient_responses} insufficient evidence`),
@@ -401,15 +482,16 @@ function renderKpis(usage, note) {
 function renderSessionKpis() {
   const session = loadSession();
   const latency = session.latencies.length ? [...session.latencies].sort((a, b) => a - b)[Math.floor(session.latencies.length / 2)] : null;
+  const counts = documentCounts();
   $("#kpi-grid").replaceChildren(
-    kpi("Documents", state.documents.length, "Bundled fictional samples"),
+    kpi("Documents", counts.total, `${counts.uploaded} uploaded in this tab · ${counts.samples} examples`),
     kpi("Contracts reviewed", session.contracts, "This browser tab"),
     kpi("Potential risks flagged", session.risks, `High ${session.severity.High} · Medium ${session.severity.Medium} · Low ${session.severity.Low}`),
     kpi("Questions asked", session.questions, `${session.answered} answered · ${session.insufficient} insufficient evidence`),
     kpi("Median answer time", latency == null ? "No data yet" : formatNumber(latency, " ms")),
     kpi("Feedback", `${session.positive} / ${session.negative}`, "helpful / not helpful"),
   );
-  $("#dashboard-note").textContent = "Hosted demo: these figures come only from this browser tab and are not stored on the server. Reset demo clears them.";
+  $("#dashboard-note").textContent = "These figures come only from this browser tab and are not stored on the server. Clear Workspace resets them.";
   renderActivity(session.activity, "No activity in this tab yet.");
 }
 
@@ -444,7 +526,7 @@ function renderRecentDocuments() {
       const row = el("li");
       const left = el("div");
       const name = el("div");
-      name.append(el("span", null, `${item.filename} `), badge(isSample(item) ? "Sample" : "Uploaded", isSample(item) ? "badge-sample" : "badge-upload"));
+      name.append(el("span", null, `${item.filename} `), sourceBadge(item));
       left.append(name, el("div", "meta", `${bytes(item.byte_size)} · added ${formatDate(item.created_at)}`));
       row.append(left, button("Open", "btn btn-ghost btn-sm", () => { selectDocument(item.id); show("library"); previewDocument(item.id); }));
       list.append(row);
@@ -452,96 +534,10 @@ function renderRecentDocuments() {
   host.replaceChildren(list);
 }
 
-async function loadSummary() {
-  if (!state.summary) state.summary = await api("/api/evaluation/summary");
-  return state.summary;
-}
-
 async function loadProviders() {
   if (!state.config.studio_enabled) return null;
   if (!ai.providers) ai.providers = await api("/api/ai/providers");
   return ai.providers;
-}
-
-function readinessItem(title, badgeNode, lines) {
-  const item = el("div", "readiness-item");
-  const body = el("div");
-  const head = el("div", "row");
-  head.append(el("strong", null, title), badgeNode);
-  body.append(head);
-  lines.filter(Boolean).forEach((line) => body.append(el("p", null, line)));
-  item.append(body);
-  return item;
-}
-
-function providerHistory(summary) {
-  const comparison = (summary && summary.provider_comparison && summary.provider_comparison.providers) || [];
-  const gemini = comparison.find((item) => item.provider === "gemini");
-  const openrouter = comparison.find((item) => item.provider === "openrouter");
-  const live = summary && summary.live_phase3 && summary.live_phase3.available ? summary.live_phase3 : null;
-  const mocked = summary && summary.offline_tests && summary.offline_tests.available ? summary.offline_tests.tests.categories.mocked_provider : null;
-  return {
-    gemini: [
-      gemini ? `Provider comparison, ${formatDate(summary.provider_comparison.finished_at)}: ${gemini.quality} on 5 core questions (${(gemini.returned_models || []).join(", ") || gemini.requested_model}).` : null,
-      live ? `Live evaluation, ${formatDate(live.finished_at)}: ${live.live.passed}/${live.live.cases} on the original 25-question dataset.` : null,
-    ],
-    openrouter: [
-      mocked ? `Implemented and covered by ${mocked.passed} mocked provider tests.` : "Implemented and mock-tested.",
-      openrouter ? `Live quality: ${openrouter.quality}. Certificate checks stay on; the app does not bypass network controls.` : "Live quality: not measured.",
-    ],
-  };
-}
-
-async function renderReadiness() {
-  const host = $("#readiness");
-  const summary = await loadSummary().catch(() => null);
-  const history = providerHistory(summary);
-  const items = [readinessItem("Extractive mode", badge("Available", "badge-ok"), ["Quotes and rule-based review. No key, no network."])];
-  if (hosted()) {
-    items.push(readinessItem("Cloud AI", badge("Off in hosted demo", "badge-neutral"), ["The public demo never calls a model. Run locally to try Gemini or OpenRouter."]));
-  } else {
-    const providers = await loadProviders().catch(() => null);
-    const info = (id) => ((providers && providers.providers) || []).find((item) => item.id === id) || {};
-    const keyBadge = (id) => (info(id).admin_key_configured ? badge("Administrator key ready", "badge-ok") : badge("No administrator key", "badge-neutral"));
-    items.push(readinessItem("Google Gemini", keyBadge("gemini"), ["Previously live validated.", ...history.gemini]));
-    items.push(readinessItem("OpenRouter", badge("Network restricted", "badge-warn"), [...history.openrouter, info("openrouter").free_only ? "Free-only mode is on." : null]));
-  }
-  host.replaceChildren(...items);
-}
-
-async function renderReportLinks() {
-  const host = $("#report-links");
-  const summary = await loadSummary().catch(() => null);
-  if (!summary) {
-    host.replaceChildren(emptyState("Saved evaluation results are not available."));
-    return;
-  }
-  const list = el("ul", "list");
-  const add = (title, detail, value, filter) => {
-    const row = el("li");
-    const left = el("div");
-    left.append(el("div", null, title), el("div", "meta", detail));
-    const right = el("div", "row");
-    right.append(el("strong", "small", value), button("View", "btn btn-ghost btn-sm", () => openBenchmarks(filter)));
-    row.append(left, right);
-    list.append(row);
-  };
-  const live = summary.live_phase3;
-  if (live.available) add("Gemini live evaluation", `Original live dataset · ${formatDate(live.finished_at)} · live cloud AI`, `${live.live.passed}/${live.live.cases} passed`, { dataset: "live_dataset.json", type: "live" });
-  const comparison = summary.provider_comparison;
-  if (comparison.available) {
-    const text = comparison.providers.map((item) => `${PROVIDER_NAME[item.provider]}: ${item.quality}`).join(" · ");
-    add("Provider comparison", `Original dataset, 5 core questions · ${formatDate(comparison.finished_at)} · live`, text, { dataset: "live_dataset.json", type: "live" });
-  }
-  summary.offline_datasets.filter((item) => item.available).forEach((item) => {
-    add(item.label, `${formatDate(item.finished_at)} · offline extractive`, `${item.current.passed}/${item.current.cases} passed`, { type: "offline_extractive" });
-  });
-  const tests = summary.offline_tests;
-  if (tests.available) {
-    const categories = tests.tests.categories;
-    add("Automated tests", `${formatDate(tests.finished_at)} · offline and mocked`, `${categories.offline_deterministic.passed + categories.mocked_provider.passed} passed · golden ${tests.golden_set.cases_passed}/${tests.golden_set.cases_run}`, { type: "mocked" });
-  }
-  host.replaceChildren(list);
 }
 
 // Onboarding and walkthrough. Only a dismissal flag is stored; never a key or document text.
@@ -560,15 +556,15 @@ function dismissOnboarding() {
 function walkSteps() {
   const studio = state.config.studio_enabled;
   return [
-    { screen: "library", title: "Choose a synthetic contract", text: "The fictional Vendor Services sample is selected and its extracted text is shown." },
-    { screen: "copilot", title: "Ask a question", text: "A suggested question is filled in. Press Ask to get an answer that quotes the contract." },
+    { screen: "library", title: "Choose a contract", text: "The Vendor Services example is selected and its extracted text is shown." },
+    { screen: "copilot", title: "Talk to the document", text: "A question is filled in. Press Send to get an answer that quotes the contract." },
     { screen: "copilot", title: "Inspect evidence and citations", text: "Open a citation under the answer to read the exact quote and where it appears. Contract Intelligence and Risk Intelligence work the same way." },
     {
       screen: studio ? "studio" : "responsible",
-      title: "Connect an optional AI provider",
+      title: "Connect an AI provider",
       text: studio
-        ? "Cloud AI is optional. Nothing is sent until you consent and test a connection. Extractive mode keeps working without a key."
-        : "Cloud AI is turned off in the hosted demo. Run the app locally to try Gemini or OpenRouter.",
+        ? "Connect Gemini or OpenRouter to enable Talk to Agent and AI-written answers. Nothing is sent until you consent and test a connection."
+        : "AI providers are not available in this public deployment. Answers are extractive quotes and rule-based review.",
     },
     { screen: "responsible", title: "Understand AI limitations and human review", text: "Results are review aids, not legal advice. A qualified person must review them before use." },
   ];
@@ -595,6 +591,7 @@ function goWalk(step) {
     return;
   }
   state.walkthrough = step;
+  if (steps[step].screen === "copilot") setCopilotMode("document");
   show(steps[step].screen);
   if (step === 1) {
     $("#question").value = "What are the payment terms?";
@@ -627,33 +624,45 @@ function renderWalkthrough() {
 }
 
 // Legal Copilot
+function agentAvailable() {
+  return ((state.config && state.config.copilot_modes) || []).includes("knowledge");
+}
+
+// Each mode keeps its own thread, so switching back does not lose the conversation.
+function setCopilotMode(mode) {
+  if (mode === "knowledge" && !agentAvailable()) mode = "document";
+  if (mode === state.copilotMode) return;
+  state.threads[state.copilotMode] = state.messages;
+  state.copilotMode = mode;
+  state.messages = state.threads[mode] || [];
+  state.conversationId = null;
+  if (state.screen === "copilot") renderCopilot();
+}
+
+function syncCopilotMode() {
+  if (state.copilotMode === "knowledge" && !agentAvailable()) state.copilotMode = "document";
+  $$("[data-copilot-mode]").forEach((node) => {
+    node.classList.toggle("hidden", node.dataset.copilotMode === "knowledge" && !agentAvailable());
+    node.setAttribute("aria-checked", String(node.dataset.copilotMode === state.copilotMode));
+    node.classList.toggle("is-active", node.dataset.copilotMode === state.copilotMode);
+  });
+  const knowledge = state.copilotMode === "knowledge";
+  $("#copilot-document-block").classList.toggle("hidden", knowledge);
+  $("#question-label").textContent = knowledge ? "Message to the agent" : "Question about the selected document";
+  $("#question").placeholder = knowledge
+    ? "Ask a general legal question, for example: What is indemnification?"
+    : "Ask about parties, dates, payment, termination, or liability.";
+  $("#question").maxLength = knowledge ? 2000 : 4000;
+}
+
 async function renderCopilot() {
   syncSelects();
+  syncCopilotMode();
   refreshModeText();
-  const meta = $("#copilot-doc-meta");
-  const chips = $("#suggestions");
-  const current = selectedDocument();
-  if (!current) {
-    meta.textContent = "No document selected.";
-    clear(chips);
-  } else {
-    meta.textContent = `${isSample(current) ? "Bundled fictional sample" : "Uploaded synthetic document"} · ${bytes(current.byte_size)}`;
-    try {
-      const detail = await documentDetail(current.id);
-      clear(chips);
-      (detail.suggested_questions || []).forEach((question) => {
-        chips.append(button(question, "chip", () => {
-          $("#question").value = question;
-          $("#question").focus();
-        }));
-      });
-      if (!chips.childElementCount) chips.append(el("p", "muted small", "No suggestions for this document. Ask about parties, dates, payment, or termination."));
-    } catch (error) {
-      chips.replaceChildren(el("p", "error", error.message));
-    }
-  }
   renderChat();
 }
+
+const KNOWLEDGE_MODES = new Set(["general_knowledge", "knowledge_withheld", "knowledge_unavailable"]);
 
 function answerTags(message, meta) {
   const mode = message.mode_label || (meta && meta.mode_label) || "extractive";
@@ -661,10 +670,13 @@ function answerTags(message, meta) {
   const retrieval = (meta && meta.retrieval) || message.retrieval;
   const tags = [];
   if (mode === "guardrail") tags.push(["tag-guardrail", "Guardrail · not sent to a model"]);
+  else if (mode === "general_knowledge") tags.push(abstained ? ["tag-insufficient", "Outside that scope"] : ["tag-knowledge", "General legal information"]);
+  else if (mode === "knowledge_withheld") tags.push(["tag-fallback", "Withheld · could not be verified"]);
+  else if (mode === "knowledge_unavailable") tags.push(["tag-insufficient", "No AI answer"]);
   else if (mode === "extractive_fallback") tags.push(["tag-fallback", "Extractive fallback"]);
   else if (mode === "cloud_ai") tags.push(retrieval === "semantic" ? ["tag-semantic", "Semantic RAG"] : ["tag-lexical", "Lexical RAG + cloud generation"]);
   else tags.push(["tag-extractive", "Extractive answer"]);
-  if (abstained && mode !== "guardrail") tags.push(["tag-insufficient", "Insufficient evidence"]);
+  if (abstained && !KNOWLEDGE_MODES.has(mode) && mode !== "guardrail") tags.push(["tag-insufficient", "Insufficient evidence"]);
   return { mode, abstained, tags };
 }
 
@@ -688,7 +700,18 @@ function renderChat() {
   const log = $("#chat-log");
   clear(log);
   if (!state.messages.length) {
-    log.append(emptyState("Ask a question about the selected document. Answers quote the document. If it does not support an answer, the copilot says so."));
+    const knowledge = state.copilotMode === "knowledge";
+    log.append(emptyState(knowledge
+      ? "Start a conversation with your connected model. Follow-up questions keep the context of this conversation. No document is sent."
+      : "Ask a question about the selected document. Answers quote the document. If it does not support an answer, the copilot says so."));
+    if (knowledge) {
+      const chips = el("div", "chips");
+      KNOWLEDGE_EXAMPLES.forEach((question) => chips.append(button(question, "chip", () => {
+        $("#question").value = question;
+        $("#question").focus();
+      })));
+      log.append(chips);
+    }
     return;
   }
   state.messages.forEach((message) => log.append(message.role === "assistant" ? assistantMessage(message) : userMessage(message)));
@@ -712,7 +735,10 @@ function assistantMessage(message) {
   if (meta) {
     const line = el("div", "answer-meta");
     const provider = PROVIDER_NAME[meta.generation_provider] || meta.generation_provider;
-    if (mode === "cloud_ai") {
+    if (KNOWLEDGE_MODES.has(mode)) {
+      if (meta.generation_provider) line.append(el("span", null, `${provider} · requested ${meta.requested_model || "default"} · served by ${meta.generation_model || "not reported"}`));
+      line.append(el("span", null, "No document retrieval · no citations"));
+    } else if (mode === "cloud_ai") {
       line.append(el("span", null, `${provider} · requested ${meta.requested_model || "default"} · served by ${meta.generation_model || "not reported"}`));
       line.append(el("span", null, meta.retrieval === "semantic" ? `Semantic retrieval (${meta.embedding_model || "Gemini embeddings"})` : "Lexical retrieval (local)"));
     } else if (mode === "extractive_fallback") {
@@ -733,9 +759,14 @@ function assistantMessage(message) {
       if (meta.failure) bubble.append(failureCard(meta.failure));
     }
     if (meta.retrieval_fallback_reason) bubble.append(el("p", "explain", meta.retrieval_fallback_reason));
+    if (mode === "general_knowledge" && !abstained) bubble.append(el("p", "scope-label", meta.scope_label));
+    if (mode === "knowledge_unavailable" && meta.failure) bubble.append(failureCard(meta.failure));
+    if (mode === "knowledge_unavailable" && !meta.failure && state.config.studio_enabled) {
+      bubble.append(button("Open AI Settings", "btn btn-secondary btn-sm", () => show("studio", { focus: true })));
+    }
   }
   if (mode === "guardrail") bubble.append(el("p", "explain", "The question tried to change the assistant's instructions, so it was refused locally and nothing was sent to a model."));
-  else if (abstained) bubble.append(el("p", "explain", "The selected document does not contain enough evidence to answer this reliably. Try rephrasing, or choose another document."));
+  else if (abstained && !KNOWLEDGE_MODES.has(mode)) bubble.append(el("p", "explain", "The selected document does not contain enough evidence to answer this reliably. Try rephrasing, or choose another document."));
 
   const citations = message.citations || [];
   if (citations.length) {
@@ -795,32 +826,49 @@ async function sendFeedback(messageId, rating) {
 }
 
 async function askQuestion(question) {
-  if (!state.selectedId) {
+  const knowledge = state.copilotMode === "knowledge";
+  if (!knowledge && !state.selectedId) {
     setStatus("Select a document before asking a question.", "error");
     return;
   }
   const submit = $("#ask-button");
   submit.disabled = true;
   const log = $("#chat-log");
-  const pending = loadingLine("Searching the selected document.");
-  log.append(pending);
+  const pending = loadingLine(knowledge ? "Waiting for the agent." : "Searching the selected document.");
+  if (!state.messages.length) clear(log);
+  log.append(userMessage({ content: question }), pending);
+  pending.scrollIntoView({ block: "nearest" });
+  const mode = state.copilotMode;
   try {
-    const payload = await api("/api/chat", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...aiHeaders() },
-      body: JSON.stringify({ question, document_id: state.selectedId, conversation_id: state.conversationId }),
-    });
+    let payload;
+    if (knowledge) {
+      // Only this conversation's text is sent. Documents are never attached in Talk to Agent.
+      const history = state.messages
+        .filter((message) => message.content && !(state.answerMeta[message.id] || message).abstained)
+        .slice(-MAX_AGENT_HISTORY)
+        .map((message) => ({ role: message.role === "assistant" ? "assistant" : "user", content: message.content.slice(0, 4000) }));
+      payload = await jsonPost("/api/knowledge", { question, history }, aiHeaders());
+    } else if (state.sessionDocs[state.selectedId]) {
+      payload = await jsonPost("/api/session/chat", { question, document: sessionPayload(state.selectedId) }, copilotHeaders());
+    } else {
+      payload = await jsonPost("/api/chat", { question, document_id: state.selectedId, conversation_id: state.conversationId }, copilotHeaders());
+    }
+    if (state.copilotMode !== mode) return;
     state.latestAnswer = payload.answer;
     state.conversationId = payload.conversation_id;
     state.answerMeta[payload.message_id] = payload;
     if (payload.persisted && payload.messages) state.messages = payload.messages;
     else state.messages = state.messages.concat(payload.messages || []);
+    state.threads[mode] = state.messages;
     if (hosted()) {
       const session = loadSession();
       session.questions += 1;
       session[payload.abstained ? "insufficient" : "answered"] += 1;
       session.latencies.push(payload.latency_ms || 0);
-      session.activity.unshift({ label: "Question asked", detail: payload.abstained ? "Insufficient evidence" : "Answered with citations", created_at: new Date().toISOString() });
+      const detail = knowledge
+        ? (payload.abstained ? "General question · no answer shown" : "General legal information")
+        : (payload.abstained ? "Insufficient evidence" : "Answered with citations");
+      session.activity.unshift({ label: "Question asked", detail, created_at: new Date().toISOString() });
       session.activity = session.activity.slice(0, 8);
       saveSession(session);
     }
@@ -828,10 +876,11 @@ async function askQuestion(question) {
     renderChat();
     const last = log.lastElementChild;
     if (last) last.scrollIntoView({ block: "nearest" });
-    setStatus(payload.failure ? "The cloud model did not produce a verified answer. Quotes are shown instead." : "");
+    if (knowledge) setStatus(payload.failure ? "The AI provider did not return a usable explanation." : "");
+    else setStatus(payload.failure ? "The cloud model did not produce a verified answer. Quotes are shown instead." : "");
     if (state.walkthrough === 1) goWalk(2);
   } catch (error) {
-    pending.remove();
+    renderChat();
     setStatus(error.message, "error");
   } finally {
     submit.disabled = false;
@@ -846,9 +895,14 @@ function filteredDocuments() {
   const filter = $("#doc-filter").value;
   const sort = $("#doc-sort").value;
   const items = state.documents.filter((item) => {
-    if (query && !item.filename.toLowerCase().includes(query)) return false;
+    if (query) {
+      const held = state.sessionDocs[item.id];
+      const text = `${item.filename} ${held ? held.document.text || "" : item.preview || ""}`.toLowerCase();
+      if (!text.includes(query)) return false;
+    }
     if (filter === "sample") return isSample(item);
     if (filter === "uploaded") return !isSample(item);
+    if (["pdf", "docx", "txt"].includes(filter)) return (item.file_ext || "").replace(".", "") === filter;
     return true;
   });
   const byDate = (a, b) => String(a.created_at || "").localeCompare(String(b.created_at || ""));
@@ -863,11 +917,12 @@ function filteredDocuments() {
 
 function renderLibrary() {
   const body = $("#document-rows");
+  body.closest("table").classList.toggle("no-index", hosted());
   clear(body);
   const items = filteredDocuments();
   if (!items.length) {
     const row = document.createElement("tr");
-    const cell = el("td", null, state.documents.length ? "No documents match this search." : "No documents yet. Upload a fictional PDF, DOCX, or TXT file.");
+    const cell = el("td", null, state.documents.length ? "No documents match this search." : "No documents yet. Upload a PDF, DOCX, or TXT file.");
     cell.colSpan = 6;
     row.append(cell);
     body.append(row);
@@ -880,7 +935,7 @@ function renderLibrary() {
     const name = el("td");
     name.append(el("strong", null, item.filename), el("div", "muted small", `${(item.file_ext || "").replace(".", "").toUpperCase()} · ${bytes(item.byte_size)}`));
     const source = el("td");
-    source.append(isSample(item) ? badge("Bundled sample", "badge-sample") : badge("Uploaded", "badge-upload"));
+    source.append(sourceBadge(item));
     const status = el("td");
     status.append(badge(item.status === "processed" ? "Processed" : item.status || "Processed", "badge-ok"));
     const index = el("td");
@@ -892,14 +947,14 @@ function renderLibrary() {
     } else {
       index.append(el("span", "muted small", "—"));
     }
-    const when = el("td", "small", isSample(item) && item.source === "bundle" ? "Bundled" : formatWhen(item.created_at));
+    const when = el("td", "small", isSample(item) && item.source === "bundle" ? "Example" : formatWhen(item.created_at));
     const actions = el("td");
     const group = el("div", "row");
     group.append(button("Preview", "btn btn-ghost btn-sm", () => { selectDocument(item.id); previewDocument(item.id); }));
     if (canIndex && info) {
       group.append(button(info.status === "indexed" ? "Re-index" : "Build index", "btn btn-ghost btn-sm", () => indexDocument(item.id, info.status === "indexed", item.filename)));
     }
-    if (state.config.uploads_enabled) {
+    if (state.config.uploads_enabled || isSession(item)) {
       const remove = button("Delete", "btn btn-ghost btn-sm", () => deleteDocument(item.id, item.filename));
       remove.setAttribute("aria-label", `Delete ${item.filename}`);
       group.append(remove);
@@ -918,10 +973,11 @@ async function renderIndex() {
     state.index = Object.fromEntries(payload.documents.map((item) => [item.document_id, item]));
     const heading = el("h3", null, "Semantic index");
     const text = hosted()
-      ? "The hosted demo builds no semantic index and calls no embedding model. Questions use local lexical retrieval over the bundled contracts. Semantic RAG with Gemini embeddings is available in the local version."
+      ? "The hosted workspace keeps no semantic index. Talk to Document uses lexical retrieval to find passages, then your connected model, if any, writes a cited answer."
       : payload.ai_enabled
         ? `${payload.profile.model}, ${payload.profile.dimensions} dimensions. ${payload.note || ""}`
-        : "Cloud AI is off in .env, so nothing is embedded. Questions use local lexical retrieval. A Studio session can still use Gemini embeddings for questions in this tab.";
+        : "Cloud AI is off in .env, so nothing is embedded. Questions use local lexical retrieval. A provider connected in AI Settings can still use Gemini embeddings for questions in this tab.";
+    heading.textContent = hosted() ? "Retrieval" : "Semantic index";
     host.replaceChildren(heading, el("p", "muted small", text));
     renderLibrary();
   } catch (error) {
@@ -954,11 +1010,12 @@ async function previewDocument(id) {
     const head = el("div", "card-head");
     const title = el("div");
     title.append(el("h3", null, item.filename), el("p", "muted small", `${payload.chunks.length} sections · ${bytes(item.byte_size)}${item.page_count ? ` · ${item.page_count} pages` : ""}`));
-    head.append(title, isSample(item) ? badge("Bundled sample", "badge-sample") : badge("Uploaded", "badge-upload"));
+    head.append(title, sourceBadge(item));
     const actions = el("div", "row");
     actions.append(
-      button("Ask Legal Copilot", "btn btn-secondary btn-sm", () => show("copilot")),
+      button("Talk to Document", "btn btn-secondary btn-sm", () => { setCopilotMode("document"); show("copilot"); }),
       button("Review contract", "btn btn-secondary btn-sm", () => show("contract")),
+      button("Assess risks", "btn btn-secondary btn-sm", () => show("risk")),
     );
     preview.replaceChildren(head, actions, el("h4", null, "Extracted text"), el("pre", null, item.text || item.preview || ""));
     renderLibrary();
@@ -969,8 +1026,27 @@ async function previewDocument(id) {
 
 const ACCEPTED = [".pdf", ".docx", ".txt"];
 
-async function uploadFile(file) {
-  const statusNode = $("#upload-status");
+function renderUploadAvailability() {
+  if (!state.config) return;
+  const mode = uploadMode();
+  $$("[data-upload-only]").forEach((node) => node.classList.toggle("hidden", !mode));
+  $$(".upload-scope").forEach((node) => {
+    node.textContent = mode === "session"
+      ? "Temporary upload: the file is processed without being stored on the server and is kept only in this browser tab. It disappears when you refresh or close the tab."
+      : "Uploads are stored in the local database on this computer.";
+  });
+  const note = $("#hosted-library-note");
+  note.classList.toggle("hidden", Boolean(mode));
+  if (!mode) {
+    const locked = state.config.workspace_protected;
+    note.replaceChildren(document.createTextNode(locked
+      ? "Uploads need the workspace access code. The bundled example contracts are available without it. "
+      : "Uploads are turned off in this public deployment. The bundled example contracts are available to read, question, and review."));
+    if (locked) note.append(button("Unlock in AI Settings", "btn btn-secondary btn-sm", () => { show("studio"); $("#access-code").focus(); }));
+  }
+}
+
+async function uploadFile(file, statusNode = $("#upload-status")) {
   const ext = file.name.slice(file.name.lastIndexOf(".")).toLowerCase();
   const limit = (state.config.max_upload_mb || 4) * 1024 * 1024;
   if (!ACCEPTED.includes(ext)) {
@@ -987,42 +1063,81 @@ async function uploadFile(file) {
   statusNode.textContent = `Processing ${file.name}.`;
   const body = new FormData();
   body.append("file", file);
+  const mode = uploadMode();
   try {
-    const payload = await api("/api/documents/upload", { method: "POST", body });
-    await refreshDocuments();
-    selectDocument(payload.document.id);
-    delete state.details[payload.document.id];
+    let id;
+    let duplicate = false;
+    if (mode === "session") {
+      const payload = await api("/api/session/documents/parse", { method: "POST", body });
+      const existing = Object.values(state.sessionDocs).find((held) => held.document.content_hash === payload.document.content_hash);
+      duplicate = Boolean(existing);
+      id = existing ? existing.document.id : payload.document.id;
+      if (!existing) state.sessionDocs[id] = { document: payload.document, chunks: payload.chunks };
+      await refreshDocuments();
+    } else if (mode === "local") {
+      const payload = await api("/api/documents/upload", { method: "POST", body });
+      id = payload.document.id;
+      duplicate = payload.duplicate;
+      delete state.details[id];
+      await reloadServerDocuments();
+    } else {
+      throw new Error("Uploads are not available. Unlock the workspace in AI Settings first.");
+    }
+    selectDocument(id);
+    syncSelects();
+    recordActivity("Document uploaded", `${ext.slice(1).toUpperCase()} file`);
     statusNode.className = "small";
-    statusNode.textContent = payload.duplicate
-      ? `${file.name} matches a document already in the library (same content). The existing copy is shown; nothing new was stored.`
-      : `${file.name} processed. Its extracted text is shown on the right.`;
-    await previewDocument(payload.document.id);
+    statusNode.textContent = duplicate
+      ? `${file.name} matches a document already in the library (same content). The existing copy is selected.`
+      : `${file.name} processed and selected in Legal Copilot, Contract Intelligence, and Risk Intelligence.`;
+    if (state.screen === "library") await previewDocument(id);
     renderIndex();
+    return id;
   } catch (error) {
     statusNode.className = "small error";
     statusNode.textContent = error.message;
+    return null;
   } finally {
     $("#file").value = "";
+    $("#overview-file").value = "";
   }
+}
+
+function recordActivity(label, detail) {
+  if (state.config.metrics_scope !== "session") return;
+  const session = loadSession();
+  session.activity.unshift({ label, detail, created_at: new Date().toISOString() });
+  session.activity = session.activity.slice(0, 8);
+  saveSession(session);
 }
 
 const deleting = new Set();
 
 async function deleteDocument(id, filename) {
   if (deleting.has(id)) return;
-  const ok = await confirmDialog("Delete this document?", `${filename} and its extracted text, chunks, and index entries will be removed from the local database. This cannot be undone.`, "Delete");
+  const session = Boolean(state.sessionDocs[id]);
+  const ok = await confirmDialog("Delete this document?", session
+    ? `${filename} will be removed from this browser tab. The server never stored it.`
+    : `${filename} and its extracted text, chunks, and index entries will be removed from the local database. This cannot be undone.`, "Delete");
   if (!ok || deleting.has(id)) return;
   deleting.add(id);
   try {
-    await api(`/api/documents/${id}`, { method: "DELETE" });
+    if (session) delete state.sessionDocs[id];
+    else await api(`/api/documents/${id}`, { method: "DELETE" });
     delete state.details[id];
     if (state.selectedId === id) {
       state.selectedId = "";
-      state.messages = [];
+      state.threads.document = [];
+      if (state.copilotMode === "document") state.messages = state.threads.document;
       state.conversationId = null;
+      state.contract = null;
+      state.risk = null;
       $("#preview").replaceChildren(el("h3", null, "Preview"), emptyState("Select a document to read its extracted text."));
+      $("#contract-results").replaceChildren(emptyState("Choose a document and press Review contract."));
+      $("#risk-results").replaceChildren(emptyState("Choose a document and press Assess potential risks."));
     }
-    await refreshDocuments();
+    if (session) await refreshDocuments();
+    else await reloadServerDocuments();
     renderIndex();
     setStatus(`${filename} was deleted. Its excerpts can no longer be retrieved.`, "ok");
   } catch (error) {
@@ -1076,17 +1191,19 @@ async function analyzeContract() {
   const buttonNode = $("#analyze-button");
   buttonNode.disabled = true;
   try {
-    const payload = await api(`/api/documents/${state.selectedId}/analyze`, { method: "POST", headers: aiHeaders() });
+    const payload = state.sessionDocs[state.selectedId]
+      ? await jsonPost("/api/session/analyze", { document: sessionPayload(state.selectedId) }, aiHeaders())
+      : await api(`/api/documents/${state.selectedId}/analyze`, { method: "POST", headers: aiHeaders() });
     state.contract = payload;
     state.risk = payload.risks;
     state.selectedField = null;
     renderContract();
-    if (hosted()) {
+    if (state.config.metrics_scope === "session") {
       const session = loadSession();
       session.contracts += 1;
       session.risks += payload.risks.findings.length;
       payload.risks.findings.forEach((finding) => { session.severity[finding.severity] += 1; });
-      session.activity.unshift({ label: "Contract reviewed", detail: selectedDocument()?.filename || "", created_at: new Date().toISOString() });
+      session.activity.unshift({ label: "Contract reviewed", detail: isSession(selectedDocument()) ? "Uploaded document" : selectedDocument()?.filename || "", created_at: new Date().toISOString() });
       saveSession(session);
     }
     setStatus(payload.stored ? "Review saved in the local database." : "Review computed for this request and not stored on the server.", "ok");
@@ -1224,7 +1341,9 @@ async function assessRisks() {
   const host = $("#risk-results");
   host.replaceChildren(loadingLine("Assessing potential risks."));
   try {
-    state.risk = await api(`/api/documents/${state.selectedId}/risks`);
+    state.risk = state.sessionDocs[state.selectedId]
+      ? await jsonPost("/api/session/risks", { document: sessionPayload(state.selectedId) })
+      : await api(`/api/documents/${state.selectedId}/risks`);
     state.riskFilter = { severity: "all", category: "all" };
     renderRisks();
     setStatus("Risk review lists priorities for a person. It is not a legal conclusion.", "ok");
@@ -1386,366 +1505,75 @@ function findingCard(finding) {
   return card;
 }
 
-// AI Analytics
-async function renderAnalytics() {
-  const host = $("#analytics-body");
-  host.replaceChildren(loadingLine("Loading usage and AI request metrics."));
-  try {
-    const payload = await api("/api/analytics");
-    const nodes = [];
-    const usageCard = el("div", "card");
-    usageCard.append(el("h3", null, "Product usage"));
-    if (!payload.usage) {
-      const session = loadSession();
-      usageCard.append(el("p", "muted small", "The hosted demo does not store usage on the server. These figures are from this browser tab only."));
-      const grid = el("div", "kpis");
-      grid.append(kpi("Questions", session.questions), kpi("Answered", session.answered), kpi("Insufficient evidence", session.insufficient), kpi("Helpful / not helpful", `${session.positive} / ${session.negative}`));
-      usageCard.append(grid);
-    } else {
-      const usage = payload.usage;
-      const grid = el("div", "kpis");
-      grid.append(
-        kpi("Questions asked", usage.questions_asked),
-        kpi("Answered", usage.answers_returned),
-        kpi("Insufficient evidence", usage.insufficient_responses),
-        kpi("Retrieval success", usage.retrieval_success_rate == null ? "No data yet" : `${Math.round(usage.retrieval_success_rate * 100)}%`),
-        kpi("Median answer time", usage.median_latency_ms == null ? "No data yet" : formatNumber(usage.median_latency_ms, " ms")),
-        kpi("Helpful / not helpful", `${usage.positive_feedback} / ${usage.negative_feedback}`),
-      );
-      usageCard.append(grid);
-      const modes = Object.entries(usage.answer_modes || {});
-      if (modes.length) usageCard.append(el("p", "muted small", `Answer modes: ${modes.map(([name, count]) => `${name.replace("_", " ")} ${count}`).join(" · ")}`));
-    }
-    usageCard.append(el("p", "muted small", payload.measurement_limitations || ""));
-    nodes.push(usageCard);
-    nodes.push(...observabilityCards(payload.ai_observability));
-    host.replaceChildren(...nodes);
-  } catch (error) {
-    host.replaceChildren(el("p", "error", error.message));
-  }
+// Workspace access (hosted). The code is held in memory and sent as a header; reload forgets it.
+function renderAccess() {
+  const card = $("#access-card");
+  const protectedWorkspace = state.config.workspace_protected;
+  card.classList.toggle("hidden", !protectedWorkspace);
+  if (!protectedWorkspace) return;
+  $("#access-badge").replaceChildren(ai.authorized ? badge("Unlocked for this tab", "badge-ok") : badge("Locked", "badge-neutral"));
+  $("#access-text").textContent = ai.authorized
+    ? `Uploads are enabled for this tab.${Object.values(ai.workspaceKeys).some(Boolean) ? " The workspace AI key is available below." : " Connect your own key below."} Reloading the page locks the workspace again.`
+    : "Enter the access code from the workspace owner to enable uploads and AI. The code is kept in this tab's memory only.";
+  $("#access-code").closest("label").classList.toggle("hidden", ai.authorized);
+  $("#access-unlock").classList.toggle("hidden", ai.authorized);
+  $("#access-lock").classList.toggle("hidden", !ai.authorized);
 }
 
-function observabilityCards(metrics) {
-  if (!metrics) {
-    const card = el("div", "card");
-    card.append(el("h3", null, "AI requests"), emptyState("The hosted demo never calls a cloud model, so no AI requests are logged."));
-    return [card];
-  }
-  const cards = [];
-  const operations = metrics.operations || [];
-  const generation = operations.filter((item) => item.operation.startsWith("generate") || item.operation === "test_connection");
-  const embedding = operations.filter((item) => item.operation.startsWith("embed"));
-  const sum = (items, key) => items.reduce((total, item) => total + (item[key] || 0), 0);
-
-  const requests = el("div", "card");
-  requests.append(el("h3", null, "AI requests"));
-  requests.append(el("p", "muted small", "Logged per cloud call in this local database: provider, model, latency, tokens, errors, and fallbacks. Prompts, questions, document text, and keys are not logged."));
-  const grid = el("div", "kpis");
-  const classes = metrics.fallbacks_by_class || {};
-  grid.append(
-    kpi("Cloud requests", metrics.cloud_calls, `${metrics.cloud_calls_succeeded} succeeded · ${metrics.cloud_errors} failed`),
-    kpi("Generation requests", sum(generation, "calls"), `${sum(generation, "succeeded")} succeeded`),
-    kpi("Embedding requests", sum(embedding, "calls"), `${sum(embedding, "succeeded")} succeeded`),
-    kpi("Fallback events", metrics.fallback_events, `connection ${classes.connection || 0} · model quality ${classes.quality || 0} · policy ${classes.policy || 0}`),
-  );
-  requests.append(grid);
-  if (!operations.length) requests.append(emptyState("No cloud requests have been logged yet. Extractive use makes none."));
-  else {
-    const wrap = el("div", "table-wrap");
-    const table = el("table");
-    const head = el("tr");
-    ["Provider", "Operation", "Model", "Succeeded", "Avg latency", "Input tokens", "Output tokens", "Estimated cost"].forEach((label) => {
-      const th = el("th", null, label);
-      th.scope = "col";
-      head.append(th);
-    });
-    const thead = el("thead");
-    thead.append(head);
-    const tbody = el("tbody");
-    operations.forEach((item) => {
-      const row = el("tr");
-      [
-        PROVIDER_NAME[item.provider] || item.provider || "—",
-        item.operation.replaceAll("_", " "),
-        item.model || "not reported",
-        `${item.succeeded} of ${item.calls}`,
-        item.average_latency_ms == null ? "—" : `${Math.round(item.average_latency_ms)} ms`,
-        item.input_tokens ?? "not reported",
-        item.output_tokens ?? (item.operation.startsWith("embed") ? "n/a" : "not reported"),
-        money(item.estimated_cost_usd) || "unknown",
-      ].forEach((value) => row.append(el("td", null, String(value))));
-      tbody.append(row);
-    });
-    table.append(el("caption", "sr-only", "Cloud requests by provider, operation, and model"), thead, tbody);
-    wrap.append(table);
-    requests.append(wrap);
-  }
-  (metrics.errors || []).forEach((item) => requests.append(el("p", "muted small", `${item.count} × ${item.error}`)));
-  cards.push(requests);
-
-  const latency = el("div", "card");
-  latency.append(el("h3", null, "Latency distribution"));
-  const rows = metrics.latency_distribution || [];
-  if (!rows.length) latency.append(emptyState("No successful cloud calls yet, so there is no latency to show."));
-  else {
-    const maxValue = Math.max(...rows.map((row) => row.max_ms));
-    const chart = el("div", "bar-chart");
-    rows.forEach((row) => {
-      ["p50", "p90", "max"].forEach((key) => {
-        const value = row[`${key}_ms`];
-        const line = el("div", "bar-row");
-        line.append(el("span", null, `${PROVIDER_NAME[row.provider] || row.provider} ${row.kind} · ${key}`), bar(value / maxValue, key === "p50" ? "navy" : ""), el("span", "bar-value", `${value.toLocaleString()} ms`));
-        chart.append(line);
-      });
-    });
-    latency.append(chart, el("p", "muted small", `Successful calls only: ${rows.map((row) => `${row.calls} ${PROVIDER_NAME[row.provider] || row.provider} ${row.kind}`).join(", ")}. Nearest-rank percentiles.`));
-  }
-  cards.push(latency);
-
-  const cost = el("div", "card");
-  cost.append(el("h3", null, "Tokens and cost"));
-  const costGrid = el("div", "metric-grid");
-  const metric = (label, value, note) => {
-    const node = el("div", "metric");
-    node.append(el("span", null, label), value == null ? el("strong", "na", note || "Unknown") : el("strong", null, String(value)));
-    costGrid.append(node);
-  };
-  metric("Input tokens", sum(operations, "input_tokens") || null, "None reported");
-  metric("Output tokens", sum(operations, "output_tokens") || null, "None reported");
-  metric("Estimated paid-tier cost", money(metrics.estimated_paid_tier_cost_usd), "Unknown");
-  metric("Reported provider cost", money(metrics.provider_reported_cost_usd), "Not reported");
-  metric("Actual billed cost", null, "Unknown — not reported by the provider API");
-  const perAnswer = metrics.estimated_paid_tier_cost_usd != null && metrics.successful_generations
-    ? money(metrics.estimated_paid_tier_cost_usd / metrics.successful_generations) : null;
-  metric("Estimated cost per successful generation", perAnswer, "Not measurable: needs configured prices and reported tokens");
-  cost.append(costGrid);
-  cost.append(el("p", "muted small", `${metrics.estimated_cost_note} Free-tier eligibility and zero billing are not assumed. ${metrics.billed_cost_note || ""}`));
-  cards.push(cost);
-  return cards;
-}
-
-// Model Benchmarking
-const TYPE_VARIANT = { live: "badge-ok", offline_extractive: "badge-neutral", mocked: "badge-upload", replay: "badge-sample", human: "badge-warn" };
-
-function openBenchmarks(filter = {}) {
-  state.benchFilter = { dataset: "all", provider: "all", model: "all", type: "all", ...filter };
-  show("benchmarks");
-}
-
-async function renderBenchmarks() {
-  const host = $("#benchmark-body");
-  if (!state.bench) {
-    host.replaceChildren(loadingLine("Loading saved results."));
-    try {
-      state.bench = await api("/api/evaluation/benchmarks");
-    } catch (error) {
-      host.replaceChildren(el("p", "error", error.message));
-      return;
-    }
-  }
-  const rows = state.bench.rows;
-  const filter = state.benchFilter || { dataset: "all", provider: "all", model: "all", type: "all" };
-  const fill = (select, values, key, labeler) => {
-    clear(select);
-    select.append(new Option(`All ${key === "type" ? "types" : `${key}s`}`, "all"));
-    values.forEach((value) => select.append(new Option(labeler ? labeler(value) : value, value)));
-    select.value = values.includes(filter[key]) ? filter[key] : "all";
-  };
-  const unique = (values) => [...new Set(values.filter(Boolean))].sort();
-  fill($("#bench-dataset"), unique(rows.map((row) => row.dataset)), "dataset", (value) => rows.find((row) => row.dataset === value).dataset_label);
-  fill($("#bench-provider"), unique(rows.map((row) => row.provider)), "provider", (value) => PROVIDER_NAME[value] || value);
-  fill($("#bench-model"), unique(rows.map((row) => row.actual_model || row.requested_model)), "model");
-  fill($("#bench-type"), Object.keys(state.bench.types), "type", (value) => state.bench.types[value]);
-
-  const types = $("#bench-types");
-  clear(types);
-  Object.entries(state.bench.types).forEach(([key, label]) => {
-    const count = key === "human" ? state.bench.human_reviewed.length : rows.filter((row) => row.type === key).length;
-    types.append(badge(`${label}: ${count}`, TYPE_VARIANT[key]));
-  });
-
-  const current = {
-    dataset: $("#bench-dataset").value,
-    provider: $("#bench-provider").value,
-    model: $("#bench-model").value,
-    type: $("#bench-type").value,
-  };
-  state.benchFilter = current;
-  const visible = rows.filter((row) =>
-    (current.dataset === "all" || row.dataset === current.dataset)
-    && (current.provider === "all" || row.provider === current.provider)
-    && (current.model === "all" || (row.actual_model || row.requested_model) === current.model)
-    && (current.type === "all" || row.type === current.type));
-
-  const nodes = [el("p", "muted small", state.bench.note)];
-  if (current.type === "human" || current.type === "all") {
-    const human = el("div", "card");
-    human.append(el("h3", null, "Human-reviewed evaluations"), emptyState(state.bench.human_review_note));
-    if (current.type === "human") {
-      host.replaceChildren(...nodes, human);
-      return;
-    }
-    nodes.push(human);
-  }
-  if (!visible.length) {
-    nodes.push(emptyState("No saved results match these filters."));
-    host.replaceChildren(...nodes);
-    return;
-  }
-  const groups = new Map();
-  visible.forEach((row) => {
-    const scope = ["all", "core"].includes(row.split) ? "" : row.split || "";
-    const key = `${row.dataset}|${scope}|${row.dataset_size}`;
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(row);
-  });
-  groups.forEach((items) => nodes.push(benchGroup(items)));
-  host.replaceChildren(...nodes);
-}
-
-function benchGroup(items) {
-  const sample = items[0];
-  const card = el("div", "card bench-group");
-  const scope = ["all", "core", null, undefined].includes(sample.split) ? "" : ` · ${sample.split} split`;
-  const head = el("div", "card-head");
-  const title = el("div");
-  title.append(el("h3", null, `${sample.dataset_label}${scope} · ${sample.dataset_size ?? "?"} cases`));
-  const version = sample.dataset_version
-    ? sample.version_recorded ? `Dataset version ${sample.dataset_version} (recorded with the run)` : `Dataset version ${sample.dataset_version} (current file hash; older runs did not record a version)`
-    : "Dataset version not applicable";
-  title.append(el("p", "muted small", `${version}. Results are comparable only within this group.`));
-  head.append(title);
-  card.append(head);
-
-  const chart = el("div", "bar-chart");
-  chart.setAttribute("aria-label", "Cases passed by run");
-  items.forEach((row) => {
-    const line = el("div", "bar-row");
-    const label = `${row.type_label} · ${PROVIDER_NAME[row.provider] || row.provider} · ${formatDate(row.date)}`;
-    if (row.cases_passed && row.cases_passed.total) {
-      const share = row.cases_passed.passed / row.cases_passed.total;
-      line.append(el("span", null, label), bar(share, row.type === "live" ? "success" : ""), el("span", "bar-value", `${row.cases_passed.passed}/${row.cases_passed.total}`));
-    } else {
-      line.append(el("span", null, label), el("span", "muted small", row.quality_label || "Not measured"), el("span", "bar-value", "—"));
-    }
-    chart.append(line);
-  });
-  card.append(chart);
-
-  const cards = el("div", "bench-cards");
-  items.forEach((row) => cards.append(benchCard(row)));
-  card.append(cards);
-  return card;
-}
-
-function benchCard(row) {
-  const card = el("article", "bench-card");
-  const head = el("div", "card-head");
-  const title = el("div");
-  title.append(el("strong", null, PROVIDER_NAME[row.provider] || row.provider), el("div", "muted small", `${formatWhen(row.date)} · ${row.mode || ""}`));
-  head.append(title, badge(row.type_label, TYPE_VARIANT[row.type]));
-  card.append(head);
-  const grid = el("div", "metric-grid");
-  const metric = (label, value, missing) => {
-    const node = el("div", "metric");
-    node.append(el("span", null, label), value == null || value === "" ? el("strong", "na", missing || "Not measured") : el("strong", null, String(value)));
-    grid.append(node);
-  };
-  metric("Requested model", row.requested_model, "Not applicable");
-  metric("Actual model", row.actual_model, row.type === "live" ? "No model response received" : "Not applicable");
-  if (row.quality_status === "not_measured_connection") {
-    card.append(el("p", "not-measured", row.quality_label));
-  } else if (row.quality_status === "not_applicable") {
-    card.append(el("p", "not-measured", row.quality_label));
-  }
-  metric("Cases passed", row.cases_passed && row.cases_passed.total ? `${row.cases_passed.passed}/${row.cases_passed.total}` : null);
-  metric("Answer correctness", pct(row.answer_correctness));
-  metric("Citation correctness", pct(row.citation_correctness));
-  metric("Faithfulness (automated)", pct(row.faithfulness));
-  metric("Abstention", pct(row.abstention));
-  metric("Risk precision", pct(row.risk_precision));
-  metric("Risk recall", pct(row.risk_recall));
-  const isModel = row.type === "live" || row.type === "replay";
-  metric("Median latency", row.median_latency_ms == null ? null : `${Math.round(row.median_latency_ms).toLocaleString()} ms`, isModel ? "Not recorded" : "Not applicable");
-  metric("Tokens in / out", row.input_tokens ? `${row.input_tokens.toLocaleString()} / ${(row.output_tokens || 0).toLocaleString()}` : null, isModel ? "Not recorded" : "Not applicable");
-  metric("Estimated cost", money(row.estimated_cost_usd), isModel ? "Unknown" : "Not applicable");
-  metric("Reported cost", money(row.reported_cost_usd), isModel ? "Not reported" : "Not applicable");
-  metric("Actual billed cost", money(row.billed_cost_usd), isModel ? "Unknown" : "Not applicable");
-  metric("Fallbacks", row.fallbacks, isModel ? "Not recorded" : "Not applicable");
-  metric("Connection failures", row.connection_failures, isModel ? "Not recorded" : "Not applicable");
-  metric("Model-quality failures", row.quality_failures, isModel ? "Not recorded" : "Not applicable");
-  card.append(grid);
-  const notes = el("ul");
-  [...(row.notes || []), `Source: ${row.source_file}`].forEach((note) => notes.append(el("li", null, note)));
-  card.append(notes);
-  return card;
-}
-
-async function previewRunner(event) {
+async function unlockWorkspace(event) {
   event.preventDefault();
-  const host = $("#runner-result");
-  const providers = $$("input[name=runner-provider]:checked").map((node) => node.value);
-  if (!providers.length) {
-    host.replaceChildren(el("p", "error", "Choose at least one provider."));
-    return;
-  }
-  const params = new URLSearchParams({
-    dataset: $("#runner-dataset").value,
-    split: $("#runner-split").value,
-    subset: $("#runner-subset").value,
-    retrieval: $("#runner-retrieval").value,
-    providers: providers.join(","),
-  });
-  host.replaceChildren(loadingLine("Building the plan. Nothing is sent."));
+  const code = $("#access-code").value.trim();
+  if (!code) return setStatus("Enter the workspace access code.", "error");
   try {
-    const plan = await api(`/api/evaluation/benchmark-preview?${params}`);
-    const node = el("div", "plan");
-    node.append(el("p", null, `${plan.dataset_label} (version ${plan.dataset_version}) · ${plan.split} split · ${plan.subset === "core" ? "core cases" : "all cases"}: ${plan.cases} questions.`));
-    node.append(el("p", null, `Providers: ${plan.providers.map((item) => PROVIDER_NAME[item]).join(", ")}. Retrieval: ${plan.retrieval}, shared by every provider.`));
-    node.append(el("p", null, `Requests: ${plan.requests.generation} generation calls, ${plan.requests.query_embeddings} query embeddings, plus retries. Document embeddings: ${plan.requests.document_embeddings}.`));
-    node.append(el("p", null, `Estimated cost: ${plan.cost.estimated_usd == null ? "unknown" : money(plan.cost.estimated_usd)}. ${plan.cost.note}`));
-    if (!plan.cases) node.append(el("p", "error", "No cases match this selection."));
-    const list = el("ul", "summary-list");
-    plan.limitations.forEach((item) => list.append(el("li", "small", item)));
-    node.append(el("p", "side-label", "Limitations"), list);
-    node.append(el("p", "side-label", "Dry run (no network)"), el("pre", null, plan.dry_run_command));
-    node.append(el("p", "side-label", "Live run — only after explicit approval"), el("pre", null, plan.live_command));
-    host.replaceChildren(node);
+    const result = await api("/api/workspace/access", { method: "POST", headers: { "X-Workspace-Token": code } });
+    ai.token = code;
+    ai.authorized = true;
+    ai.workspaceKeys = result.workspace_keys || {};
+    $("#access-code").value = "";
+    await afterAccessChange();
+    setStatus("Workspace unlocked for this tab. Uploads and AI Settings are available.", "ok");
   } catch (error) {
-    host.replaceChildren(el("p", "error", error.message));
+    $("#access-code").value = "";
+    setStatus(error.message, "error");
   }
 }
 
-async function runGolden() {
-  const host = $("#evaluation-body");
-  host.replaceChildren(loadingLine("Running the golden set locally."));
-  try {
-    const evaluation = await api("/api/evaluation");
-    const rate = (value) => (value == null ? "n/a" : `${Math.round(value * 100)}%`);
-    const grid = el("div", "metric-grid");
-    [
-      ["Cases passed", `${evaluation.cases_passed} of ${evaluation.cases_run}`],
-      ["Retrieval hit rate", rate(evaluation.retrieval_hit_rate)],
-      ["Answer correctness", rate(evaluation.answer_correctness)],
-      ["Citation correctness", rate(evaluation.citation_correctness)],
-      ["Abstention", rate(evaluation.abstention_success)],
-      ["Risk precision", rate(evaluation.risk_precision)],
-      ["Risk recall", rate(evaluation.risk_recall)],
-    ].forEach(([label, value]) => {
-      const node = el("div", "metric");
-      node.append(el("span", null, label), el("strong", null, value));
-      grid.append(node);
-    });
-    host.replaceChildren(grid, el("p", "muted small", `${evaluation.faithfulness_note || ""} ${evaluation.note || ""}`));
-    if (evaluation.failed && evaluation.failed.length) host.append(el("p", "error", `Failed cases: ${evaluation.failed.map((item) => item.id).join(", ")}`));
-  } catch (error) {
-    host.replaceChildren(el("p", "error", error.message));
-  }
+async function lockWorkspace() {
+  ai.token = null;
+  ai.authorized = false;
+  ai.workspaceKeys = {};
+  ai.session = null;
+  state.sessionDocs = {};
+  resetConversations();
+  await afterAccessChange();
+  setStatus("Workspace locked. Uploaded documents and the AI connection were removed from this tab.", "ok");
 }
 
-// AI Model Studio
+async function afterAccessChange() {
+  ai.providers = null;
+  $("#studio-consent-text").textContent = "";
+  renderAccess();
+  renderUploadAvailability();
+  await refreshDocuments();
+  refreshModeText();
+  if (state.screen === "studio") await renderStudio();
+}
+
+function byokAllowed() {
+  const config = state.config;
+  return config.mode === "local" || config.hosted_byok || ai.authorized;
+}
+
 async function renderStudio() {
   if (!state.config.studio_enabled) return;
+  renderAccess();
+  const allowed = byokAllowed();
+  $("#studio-body").classList.toggle("hidden", !allowed);
+  $("#provider-status").classList.toggle("hidden", !allowed);
+  if (!allowed) {
+    $("#studio-hosted-note").classList.add("hidden");
+    return;
+  }
   try {
     await loadProviders();
   } catch (error) {
@@ -1755,37 +1583,38 @@ async function renderStudio() {
   if (!$("#studio-consent-text").textContent) {
     $("#studio-consent-text").textContent = ai.providers.consent_text;
     $("#studio-key-policy").textContent = ai.providers.key_policy;
+    if (ai.providers.hosted) {
+      $("#studio-hosted-note").textContent = ai.providers.hosted_note;
+      $("#studio-hosted-note").classList.remove("hidden");
+      $("#studio-lexical-option").classList.add("hidden");
+      $("#studio-lexical-fallback").checked = false;
+    }
+    $$("#studio-retrieval option").forEach((option) => {
+      option.disabled = !(ai.providers.retrieval_options || ["semantic", "lexical"]).includes(option.value);
+    });
     syncStudioProvider();
   }
   renderProviderStatus();
   renderStudioActive();
 }
 
-async function renderProviderStatus() {
+function renderProviderStatus() {
   const host = $("#provider-status");
-  const summary = await loadSummary().catch(() => null);
-  const history = providerHistory(summary);
-  const card = (title, badgeNode, lines) => {
+  const card = (id, title, lines) => {
     const node = el("div", "card");
     const head = el("div", "card-head");
-    head.append(el("h3", null, title), badgeNode);
+    const connected = ai.session && ai.session.provider === id;
+    head.append(el("h3", null, title), connected ? badge("Connected", "badge-ok") : badge("Not connected", "badge-neutral"));
     node.append(head);
     lines.filter(Boolean).forEach((line) => node.append(el("p", "small muted", line)));
     return node;
   };
-  const info = (id) => providerInfo(id);
+  const keyLine = (id) => (providerInfo(id).admin_key_configured
+    ? `${hosted() ? "Workspace" : "Administrator"} key available, or use your own.`
+    : "Use your own API key for this tab.");
   host.replaceChildren(
-    card("Google Gemini", badge("Previously live validated", "badge-ok"), [
-      ...history.gemini,
-      info("gemini").admin_key_configured ? "Administrator key is configured." : "No administrator key is active. You can use your own key for this tab.",
-    ]),
-    card("OpenRouter", badge("Network restricted", "badge-warn"), [
-      ...history.openrouter,
-      info("openrouter").free_only ? "Free-only mode: only openrouter/free and verified :free models." : null,
-    ]),
-    card("Extractive mode", badge("Available without cloud AI", "badge-neutral"), [
-      "Quotes the document and uses rule-based review. No key, no network.",
-    ]),
+    card("gemini", "Google Gemini", [keyLine("gemini"), "Generation, and embeddings for semantic retrieval when running locally."]),
+    card("openrouter", "OpenRouter", [keyLine("openrouter"), providerInfo("openrouter").free_only ? "Free-only mode: only openrouter/free and verified :free models." : null]),
   );
 }
 
@@ -1799,11 +1628,15 @@ function syncStudioProvider() {
   const admin = $("#studio-key-admin");
   admin.disabled = !info.admin_key_configured;
   if (admin.disabled && admin.checked) $("#studio-key-user").checked = true;
-  $("#studio-admin-label").textContent = info.admin_key_configured
-    ? "Use the administrator key from .env"
-    : "Administrator key not available (needs the key and AI_ENABLED=true in .env)";
+  $("#studio-admin-option").classList.toggle("hidden", hosted() && !info.admin_key_configured);
+  $("#studio-admin-label").textContent = hosted()
+    ? "Use the workspace key (protected by the access code)"
+    : info.admin_key_configured
+      ? "Use the administrator key from .env"
+      : "Administrator key not available (needs the key and AI_ENABLED=true in .env)";
   setModelOptions(info.default_model ? [{ id: info.default_model, name: "default" }] : []);
-  const semanticAvailable = provider === "gemini" ? Boolean(ai.providers.embedding_model) : ai.providers.semantic_retrieval_available;
+  const semanticAllowed = (ai.providers.retrieval_options || ["semantic"]).includes("semantic");
+  const semanticAvailable = semanticAllowed && (provider === "gemini" ? Boolean(ai.providers.embedding_model) : ai.providers.semantic_retrieval_available);
   $("#studio-retrieval").value = semanticAvailable ? "semantic" : "lexical";
   syncKeyField();
   showStudioNote(`${info.label || provider}: ${info.note || ""}${provider === "openrouter" && info.free_only ? " Free-only mode is on: only openrouter/free and verified :free models are allowed." : ""}`);
@@ -1911,7 +1744,7 @@ async function testConnection() {
       result.note,
     ].filter(Boolean).forEach((line) => card.append(el("p", "small", line)));
     host.replaceChildren(el("h3", null, "Results"), card);
-    setStatus("Connection works. Press Activate to use it for this tab.", "ok");
+    setStatus("Connection works. Press Connect to use it for this tab.", "ok");
   } catch (error) {
     invalidateTest();
     showStudioNote(error.message, true);
@@ -1957,23 +1790,27 @@ function renderStudioActive() {
       ai.extractiveOnly = false;
       refreshModeText();
       renderStudioActive();
-      setStatus("Cloud AI is allowed again for this tab. The administrator default or a Studio session applies.", "ok");
+      setStatus("Cloud AI is allowed again for this tab. A connected provider or the .env default applies.", "ok");
     }));
     return;
   }
   if (ai.session) {
     const session = ai.session;
-    host.append(el("h3", null, "Active for this tab"));
-    host.append(el("p", "small", `${PROVIDER_NAME[session.provider]} · ${session.model || "provider default"} · ${session.keySource === "user" ? "your key, held in memory" : "administrator key from .env"}`));
-    host.append(el("p", "small", `Retrieval: ${session.retrieval === "semantic" ? "Gemini semantic" : "local lexical"}. Lexical fallback if semantic retrieval fails: ${session.lexicalFallback ? "allowed" : "not allowed"}.`));
-    host.append(el("p", "muted small", "Reloading the page or pressing Disconnect forgets this session. Other providers are never tried automatically."));
+    const keyText = session.keySource === "user" ? "your key, held in memory" : hosted() ? "workspace key, used only with the access code" : "administrator key from .env";
+    host.append(el("h3", null, "Connected for this tab"));
+    host.append(el("p", "small", `${PROVIDER_NAME[session.provider]} · ${session.model || "provider default"} · ${keyText}`));
+    host.append(el("p", "small", session.retrieval === "semantic"
+      ? `Retrieval: Gemini semantic. Lexical fallback if semantic retrieval fails: ${session.lexicalFallback ? "allowed" : "not allowed"}.`
+      : "Retrieval: lexical (no embeddings)."));
+    host.append(el("p", "small", "Used by Talk to Agent, Talk to Document, and Contract Intelligence."));
+    host.append(el("p", "muted small", "Reloading the page or pressing Disconnect forgets this connection. Other providers are never tried automatically."));
     return;
   }
-  host.append(el("h3", null, "No Studio session"));
+  host.append(el("h3", null, "No provider connected"));
   const route = ai.providers && ai.providers.default_route;
   host.append(el("p", "small", route && route.enabled
-    ? `The administrator default applies: ${PROVIDER_NAME[route.provider]} ${route.requested_model || ""}, ${route.retrieval} retrieval.`
-    : "Cloud AI is off in .env, so answers are extractive quotes unless you activate a provider here."));
+    ? `The .env default applies: ${PROVIDER_NAME[route.provider]} ${route.requested_model || ""}, ${route.retrieval} retrieval.`
+    : "Talk to Document answers with extractive quotes, and Talk to Agent is unavailable until you connect a provider."));
 }
 
 // Responsible AI
@@ -1982,7 +1819,7 @@ function renderCapabilities() {
   const config = state.config;
   const table = el("table");
   const head = el("tr");
-  ["Capability", "This deployment", "Local mode", "Hosted demo"].forEach((label) => {
+  ["Capability", "This deployment"].forEach((label) => {
     const th = el("th", null, label);
     th.scope = "col";
     head.append(th);
@@ -1990,14 +1827,15 @@ function renderCapabilities() {
   const thead = el("thead");
   thead.append(head);
   const tbody = el("tbody");
-  const here = (on) => (on ? "On" : "Off");
+  const local = config.mode === "local";
+  const gate = config.workspace_protected ? "After unlocking with the access code" : "Off";
   [
-    ["Extractive answers and rule-based review", "On", "On", "On"],
-    ["Uploads", here(config.uploads_enabled), "On", "Off"],
-    ["Deletion and re-indexing", here(config.uploads_enabled), "On", "Off"],
-    ["Cloud AI from .env", here(config.ai_enabled), "Off unless the administrator enables it", "Off, always"],
-    ["AI Model Studio (your own key)", here(config.studio_enabled), "On, with consent per tab", "Off"],
-    ["Usage stored on the server", config.metrics_scope === "database" ? "Local database" : "Browser tab only", "Local database", "Browser tab only"],
+    ["Extractive answers and rule-based review", "On"],
+    ["Uploads", local ? "On, stored in the local database" : config.session_documents ? `${gate}; temporary, this tab only` : "Off"],
+    ["Talk to Agent and AI answers with your own key", local ? "On, with consent per tab" : config.hosted_byok ? "On, with consent per tab" : gate],
+    ["Workspace AI key", local ? (config.ai_enabled ? "From .env" : "Off") : config.hosted_admin_ai ? "After unlocking with the access code" : "Off"],
+    ["Semantic retrieval", config.semantic_retrieval_available ? "On (Gemini embeddings)" : "Off (lexical retrieval)"],
+    ["Documents and usage stored on the server", local ? "Local database" : "Nothing; browser tab only"],
   ].forEach((cells) => {
     const row = el("tr");
     cells.forEach((cell, index) => {
@@ -2025,9 +1863,10 @@ function wire() {
   });
 
   const actions = {
-    upload: () => { show("library"); $("#file").focus(); },
-    samples: () => { $("#doc-filter").value = "sample"; show("library"); },
-    ask: () => show("copilot", { focus: true }),
+    upload: () => { $("#overview-file").click(); },
+    samples: () => { $("#doc-filter").value = "all"; show("library"); },
+    ask: () => { setCopilotMode("document"); show("copilot", { focus: true }); },
+    agent: () => { setCopilotMode("knowledge"); show("copilot", { focus: true }); },
     review: () => show("contract", { focus: true }),
     configure: () => show("studio", { focus: true }),
   };
@@ -2046,6 +1885,8 @@ function wire() {
     if (state.screen === "copilot") renderCopilot();
   }));
 
+  $$("[data-copilot-mode]").forEach((node) => node.addEventListener("click", () => setCopilotMode(node.dataset.copilotMode)));
+
   $("#chat-form").addEventListener("submit", (event) => {
     event.preventDefault();
     const question = $("#question").value.trim();
@@ -2059,10 +1900,10 @@ function wire() {
   });
   $("#clear-chat").addEventListener("click", () => {
     state.messages = [];
+    state.threads[state.copilotMode] = state.messages;
     state.conversationId = null;
-    state.answerMeta = {};
     renderChat();
-    setStatus("Conversation cleared in this view. Saved history stays in the local database.", "ok");
+    setStatus(state.config.mode === "local" && state.copilotMode === "document" ? "Conversation cleared in this view. Saved history stays in the local database." : "Conversation cleared.", "ok");
   });
 
   ["#doc-search", "#doc-filter", "#doc-sort"].forEach((selector) => $(selector).addEventListener("input", renderLibrary));
@@ -2075,16 +1916,24 @@ function wire() {
     if (file) uploadFile(file);
   });
   $("#upload-form").addEventListener("submit", (event) => event.preventDefault());
+  $("#overview-upload").addEventListener("submit", (event) => event.preventDefault());
+  $("#overview-file").addEventListener("change", async () => {
+    const file = $("#overview-file").files[0];
+    if (!file) return;
+    setStatus(`Processing ${file.name}.`);
+    const id = await uploadFile(file, $("#status"));
+    if (id) {
+      show("library");
+      setStatus(`${file.name} is ready. It is selected in Legal Copilot, Contract Intelligence, and Risk Intelligence.`, "ok");
+      await previewDocument(id);
+    }
+  });
 
   $("#analyze-button").addEventListener("click", analyzeContract);
   $("#risk-button").addEventListener("click", assessRisks);
 
-  ["#bench-dataset", "#bench-provider", "#bench-model", "#bench-type"].forEach((selector) => $(selector).addEventListener("change", () => {
-    state.benchFilter = { dataset: $("#bench-dataset").value, provider: $("#bench-provider").value, model: $("#bench-model").value, type: $("#bench-type").value };
-    renderBenchmarks();
-  }));
-  $("#runner-form").addEventListener("submit", previewRunner);
-  $("#golden-button").addEventListener("click", runGolden);
+  $("#access-card").addEventListener("submit", unlockWorkspace);
+  $("#access-lock").addEventListener("click", lockWorkspace);
 
   $("#studio-provider").addEventListener("change", syncStudioProvider);
   $$("input[name=studio-key-source]").forEach((radio) => radio.addEventListener("change", syncKeyField));
@@ -2098,14 +1947,36 @@ function wire() {
   $("#studio-activate").addEventListener("click", activateStudio);
   $("#studio-disconnect").addEventListener("click", disconnectStudio);
 
-  $("#reset-demo").addEventListener("click", () => {
-    sessionStorage.removeItem("jurisavya.session.v1");
-    state.messages = [];
-    state.conversationId = null;
-    state.latestAnswer = "";
-    show("overview");
-    setStatus("Session demo data was cleared.", "ok");
-  });
+  $("#reset-demo").addEventListener("click", clearWorkspace);
+}
+
+function resetConversations() {
+  state.threads = { knowledge: [], document: [] };
+  state.messages = state.threads[state.copilotMode];
+  state.conversationId = null;
+  state.answerMeta = {};
+  state.latestAnswer = "";
+  state.contract = null;
+  state.risk = null;
+  $("#contract-results").replaceChildren(emptyState("Choose a document and press Review contract."));
+  $("#risk-results").replaceChildren(emptyState("Choose a document and press Assess potential risks."));
+  $("#preview").replaceChildren(el("h3", null, "Preview"), emptyState("Select a document to read its extracted text."));
+}
+
+async function clearWorkspace() {
+  const held = Object.keys(state.sessionDocs).length;
+  const ok = await confirmDialog(
+    "Clear the workspace?",
+    `This removes ${held ? `${held} uploaded document${held === 1 ? "" : "s"}, ` : ""}all conversations, review results, and activity counters from this tab.${state.config.mode === "local" ? " Documents in the local database are kept." : ""} The AI connection stays.`,
+    "Clear Workspace",
+  );
+  if (!ok) return;
+  sessionStorage.removeItem("jurisavya.session.v1");
+  state.sessionDocs = {};
+  resetConversations();
+  await refreshDocuments();
+  show("overview");
+  setStatus("Workspace cleared.", "ok");
 }
 
 async function init() {
@@ -2113,14 +1984,10 @@ async function init() {
   try {
     state.config = await api("/api/config");
     $("#max-upload").textContent = String(state.config.max_upload_mb);
-    if (state.config.studio_enabled) $("#studio-nav").classList.remove("hidden");
-    else $$("[data-studio-only]").forEach((node) => node.classList.add("hidden"));
-    if (!state.config.uploads_enabled) {
-      $$("[data-local-only]").forEach((node) => node.classList.add("hidden"));
-      $("#hosted-library-note").classList.remove("hidden");
-      $("#reset-demo").classList.remove("hidden");
-    }
-    if (hosted()) $("#portfolio-banner").classList.remove("hidden");
+    $("#studio-nav").classList.toggle("hidden", !state.config.studio_enabled);
+    if (!state.config.studio_enabled) $$("[data-studio-only]").forEach((node) => node.classList.add("hidden"));
+    renderUploadAvailability();
+    syncCopilotMode();
     refreshModeText();
     await refreshDocuments();
     show("overview");

@@ -46,7 +46,20 @@ AI Model Studio lets a local user choose Gemini or OpenRouter, with the administ
 
   The message also says whether the failure was a connection problem or a model-quality problem. It offers three actions: **Change provider**, **Test connection**, and **Continue in extractive mode**. The first two open the Studio. Nothing is sent until the user tests and activates a provider there. "Continue in extractive mode" forgets any Studio key in that tab and sends `X-AI-Mode: extractive`, so no provider is called, not even the administrator default, until the user allows cloud AI again.
 - **Network controls:** certificate verification is never turned off, and the app does not try to get around filters or proxies. A TLS failure is not retried. An HTML page returned in place of an API response is reported as a network restriction, and its contents are not shown.
-- **Hosted mode:** the Studio is turned off in hosted mode.
+- **Hosted mode:** the Studio is turned off in hosted mode unless the operator sets `HOSTED_BYOK_ENABLED=true` (v1.1). Then a visitor can connect only their own key; the operator's keys are never loaded or used as a fallback, retrieval is lexical, and requests are rate limited per connection and instance. Consent, the key rules above, free-only OpenRouter, and the extractive fallback apply unchanged.
+
+## General legal knowledge (v1.1)
+
+The General Legal Knowledge mode answers questions about legal concepts, such as "What is litigation?", from the connected model. It is deliberately separate from Document Intelligence, because it cannot be grounded.
+
+- **Labeling:** every answer is tagged "General legal information" and carries "General legal information. Not derived from your selected contract. Not legal advice." It has no citations and says no document was retrieved.
+- **Scope:** the prompt asks for a jurisdiction-neutral explanation and tells the model to decline anything that is not a legal concept. Out-of-scope questions get a fixed message.
+- **No invented authority:** the prompt forbids naming statutes, sections, cases, courts, or citations, and stating time limits, amounts, or thresholds. The server also checks the answer by pattern, and withholds it if it contains a section symbol, a code or section number, an "X v. Y" case name, a named Act or Code, a reporter citation, a time limit, a percentage or currency amount, verdict language, or advice such as "you should sign". The user sees that the answer was withheld and why. The text is not shown.
+- **No advice:** the prompt and the check both reject advice about the reader's own situation.
+- **No provider, no answer:** without a connected provider, the mode says so. It does not fall back to a document quote or a canned definition.
+- **Data:** only the question is sent, not document text.
+
+These are pattern checks, not fact checks. A wrong but plainly worded explanation can pass. The label exists so a reader does not mistake it for analysis of their contract.
 
 ## Privacy
 
@@ -75,11 +88,11 @@ A conflict finding quotes both operative clauses. Each finding shows whether it 
 
 ## In-product transparency
 
-The Responsible AI screen restates the disclaimer and covers document-grounded answers, semantic and lexical retrieval, evidence verification, citation validation, abstention, prompt injection limits, provider data sharing, temporary API credentials, human legal oversight, synthetic documents only, and evaluation limits, followed by a hosted-versus-local capability table. Every answer carries a source label: Semantic RAG (cloud retrieval and generation), Lexical RAG + cloud generation, Extractive answer (no model), Extractive fallback, or Guardrail (not sent to a model). Abstentions add "Insufficient evidence". Fallbacks say why and state that no other provider was tried. The benchmarking screen keeps historical live, offline, mocked, replay, and human-reviewed results apart and never compares scores across datasets.
+The Responsible AI screen restates the disclaimer and covers document-grounded answers, general legal knowledge, semantic and lexical retrieval, evidence verification, citation validation, abstention, prompt injection limits, provider data sharing, temporary API credentials, human legal oversight, synthetic documents only, and evaluation limits, followed by a hosted-versus-local capability table. Every answer carries a source label: Semantic RAG (cloud retrieval and generation), Lexical RAG + cloud generation, Extractive answer (no model), Extractive fallback, Guardrail (not sent to a model), General legal information, Withheld, or No AI answer. Document abstentions add "Insufficient evidence". Fallbacks say why and state that no other provider was tried. The benchmarking screen keeps historical live, offline, mocked, replay, and human-reviewed results apart and never compares scores across datasets.
 
 ## Public demo labeling
 
-The hosted portfolio demo shows a "Portfolio demonstration" banner under the disclaimer. It says the public demo answers with quoted extracts and rule-based review only, that no AI model is called so answers are not live LLM output, that cloud AI (Gemini or OpenRouter) and semantic RAG are available when the project runs locally, and that uploads are off. The Library's index panel says the hosted demo builds no semantic index and calls no embedding model. Saved results on Model Benchmarking are historical runs from a local machine, labeled by date and mode; the hosted demo cannot start a new one. Browser acceptance checks the banner text and that override headers cannot turn cloud AI on.
+The hosted portfolio demo shows a "Portfolio demonstration" banner under the disclaimer. With hosted bring-your-own-key enabled, the banner instead says answers are quoted extracts and rule-based review until the visitor connects their own key, and that the operator's keys are never used. By default it says the public demo answers with quoted extracts and rule-based review only, that no AI model is called so answers are not live LLM output, that cloud AI (Gemini or OpenRouter) and semantic RAG are available when the project runs locally, and that uploads are off. The Library's index panel says the hosted demo builds no semantic index and calls no embedding model. Saved results on Model Benchmarking are historical runs from a local machine, labeled by date and mode; the hosted demo cannot start a new one. Browser acceptance checks the banner text and that override headers cannot turn cloud AI on.
 
 ## Legal limitations
 
@@ -100,3 +113,5 @@ The disclaimer on every screen says Jurisavya AI is not a substitute for a quali
 - Lexical answers could quote headings and near-miss sentences. On the held-out set, "How much does storage cost?" quoted the liability clause because "cost" matched "costs". Phase 6 stops quoting headings and drops sentences well below the best match, but a synonym table can still pull in a related sentence that does not answer the question. The synonyms are hand-written and cover a small vocabulary.
 - The interface is in-product guidance, not a safety claim. The Responsible AI screen lists what each mode can and cannot do; it makes no accuracy or compliance claim.
 - A future public cloud deployment would need authentication and abuse limits before any key is exposed. Hosted mode forces cloud AI off, and tests cover that.
+- Hosted bring-your-own-key (v1.1, off by default) has no accounts, and its rate limit is per instance, not distributed. It should stay off in production until the owner accepts those limits or adds a Vercel Firewall rule. See `docs/DEPLOYMENT.md`.
+- General legal knowledge is unverified model output. The pattern checks catch named authorities, figures, and advice, not factual errors.

@@ -2,6 +2,16 @@
 
 The current product is the review prototype: upload, quote, cite, and flag potential risks on one document. The items below are later bets, not commitments and not part of this build.
 
+## In progress: v1.1 hosted AI copilot
+
+Built on the `v1.1-hosted-ai-copilot` branch, not released: three Copilot modes (document intelligence, general legal knowledge, extractive), and optional hosted bring-your-own-key behind `HOSTED_BYOK_ENABLED` (off by default). Before enabling it in production:
+
+- Decide on access control: accept relay risk for a portfolio demo, add a Vercel Firewall rule, or restrict access with Vercel Deployment Protection
+- Add a distributed rate limit (Vercel Firewall) if the demo is public; the built-in limit is per instance
+- Confirm that Vercel platform logs and any log drains do not record request headers
+- Run an approved live check with the owner's own key on a Preview deployment
+- Write a small evaluation set for general legal concept questions, reviewed by a person, before claiming any quality
+
 ## Next
 
 - A fresh held-out set written by someone other than the rule author, with its provenance recorded. The Phase 5 held-out split is no longer a clean estimate for the lexical path.
@@ -21,7 +31,7 @@ The current product is the review prototype: upload, quote, cite, and flag poten
 - Compliance workflows and enterprise audit logs
 - OCR for scanned PDFs
 
-Public cloud AI stays off until access control and abuse limits are designed and tested. The hosted demo should keep refusing uploads until that work exists.
+Operator-funded public cloud AI stays off until access control and abuse limits are designed and tested. Hosted bring-your-own-key is built but off by default (see above). The hosted demo should keep refusing uploads until that work exists.
 
 ## Release status
 

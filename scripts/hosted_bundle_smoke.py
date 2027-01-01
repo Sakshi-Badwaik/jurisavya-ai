@@ -49,10 +49,10 @@ try:
     results = []
     def check(name, ok, detail=""):
         results.append(bool(ok)); print(("PASS " if ok else "FAIL ") + name + (f" — {detail}" if detail and not ok else ""))
-    st, body = call("GET", "/"); check("GET / renders with banner", st == 200 and "portfolio-banner" in body, st)
+    st, body = call("GET", "/"); check("GET / renders the workspace", st == 200 and "Clear Workspace" in body and "portfolio-banner" not in body, st)
     for asset in ("/static/css/app.css", "/static/js/app.js"):
         st, _ = call("GET", asset); check(f"GET {asset}", st == 200, st)
-    st, body = call("GET", "/api/health"); check("health reports hosted, AI off", st == 200 and '"mode":"hosted"' in body and '"ai_enabled":false' in body, body)
+    st, body = call("GET", "/api/health"); check("health reports hosted, AI off", st == 200 and '"mode":"hosted"' in body and '"ai_enabled":false' in body and '"hosted_byok":false' in body, body)
     st, body = call("GET", "/api/config"); cfg = json.loads(body)
     check("config locked down", not cfg["ai_enabled"] and not cfg["studio_enabled"] and not cfg["uploads_enabled"] and cfg["metrics_scope"] == "session")
     check("no decoy key in config", "decoy" not in body)
@@ -62,6 +62,8 @@ try:
     st, body = call("POST", "/api/chat", {"document_id": "sample-mutual-nda", "question": "What is the governing law?"}, hdr); p = json.loads(body)
     check("chat extractive with citations despite AI headers", p.get("mode_label") == "extractive" and p.get("citations") and "Delaware" in p["answer"], p.get("mode_label"))
     check("no decoy key in chat response", "decoy" not in body)
+    st, body = call("POST", "/api/knowledge", {"question": "What is litigation?"}, hdr); k = json.loads(body)
+    check("knowledge stays unavailable with the flag off", k.get("mode_label") == "knowledge_unavailable" and k.get("cloud_used") is False, k.get("mode_label"))
     st, body = call("POST", "/api/documents/sample-vendor-services/analyze", None, hdr); a = json.loads(body)
     check("contract review rule-based with risks", a["analysis"]["mode"] == "rule_based" and a["risks"]["findings"], a["analysis"]["mode"])
     for path in ("/api/dashboard", "/api/analytics", "/api/index", "/api/evaluation/summary", "/api/evaluation/benchmarks", "/api/evaluation/live",

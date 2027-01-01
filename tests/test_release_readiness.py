@@ -20,6 +20,7 @@ RUNTIME_PATHS = [
     "static/js/app.js",
     "prompts/qa.py",
     "prompts/contract_review.py",
+    "prompts/knowledge.py",
     "sample_documents/mutual-nda.pdf",
     "sample_documents/vendor-services-agreement.docx",
     "sample_documents/employment-agreement.txt",
@@ -171,8 +172,8 @@ def test_hosted_serves_saved_evaluations_without_running_live(hosted_openrouter)
     assert golden["cases_run"] == golden["cases_passed"] == 31
 
 
-def test_hosted_page_is_labeled_a_portfolio_demo(hosted_openrouter):
+def test_hosted_page_discloses_temporary_documents(hosted_openrouter):
     client, _settings, _db = hosted_openrouter
     html = client.get("/").text
-    assert 'id="portfolio-banner"' in html
-    assert "not live LLM output" in html and "available when the project runs locally" in html
+    assert 'id="portfolio-banner"' not in html
+    assert "not stored on the server and live only in this tab" in html

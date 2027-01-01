@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from services.access import is_authorized
 from services.errors import DocumentError
 from services.llm_gateway import LLMGateway
 from services.openrouter_gateway import OpenRouterGateway, model_problem
@@ -94,23 +95,32 @@ def default_route(ctx) -> AIRoute:
 
 
 def resolve_route(ctx, headers) -> AIRoute:
-    """Build the route for one request. Hosted mode ignores Studio headers and keeps AI off."""
+    """Build the route for one request.
+
+    Hosted mode keeps AI off unless HOSTED_BYOK_ENABLED=true or the request carries the workspace
+    access code. Operator keys serve only requests with the access code, and only when
+    HOSTED_ADMIN_AI_ENABLED=true. There is no hosted default route without provider headers.
+    """
     settings = ctx.settings
     provider = (headers.get(HEADER_PROVIDER) or "").strip().lower()
-    if settings.hosted or not settings.studio_enabled:
+    if not settings.studio_enabled:
         return AIRoute(enabled=False)
     if (headers.get(HEADER_MODE) or "").strip().lower() == "extractive":
         # The user chose extractive mode for this tab. No provider is called, including the administrator default.
         return AIRoute(enabled=False, origin="user_extractive")
     if not provider:
-        return default_route(ctx)
+        return AIRoute(enabled=False) if settings.hosted else default_route(ctx)
     return studio_route(ctx, headers, provider)
 
 
 def studio_route(ctx, headers, provider: str) -> AIRoute:
     settings = ctx.settings
     if not settings.studio_enabled:
-        raise DocumentError("AI Model Studio is disabled in the hosted demo.", status_code=403)
+        raise DocumentError("AI Settings are disabled in this public deployment.", status_code=403)
+    authorized = is_authorized(settings, headers)
+    if settings.hosted and not (settings.hosted_byok or authorized):
+        raise DocumentError("Unlock the workspace in AI Settings to use cloud AI.", status_code=401)
+    admin_key = settings.admin_key_for(provider) if authorized else ""
     if provider not in PROVIDERS:
         raise DocumentError("Choose Gemini or OpenRouter.")
     if (headers.get(HEADER_CONSENT) or "").strip().lower() != "granted":
@@ -120,16 +130,22 @@ def studio_route(ctx, headers, provider: str) -> AIRoute:
         # The key is never echoed, even when it is malformed.
         raise DocumentError("The API key format is not valid.")
     model = (headers.get(HEADER_MODEL) or "").strip()
-    retrieval = (headers.get(HEADER_RETRIEVAL) or "semantic").strip().lower()
+    retrieval = (headers.get(HEADER_RETRIEVAL) or ("lexical" if settings.hosted else "semantic")).strip().lower()
     if retrieval not in {"semantic", "lexical"}:
         raise DocumentError("Retrieval must be semantic or lexical.")
     allow_lexical = (headers.get(HEADER_LEXICAL) or "").strip().lower() == "allowed"
+    if settings.hosted:
+        if not key and not admin_key:
+            raise DocumentError("Enter your own API key. This workspace has no shared key for this provider.")
+        if retrieval != "lexical":
+            # Hosted mode has no vector index to write to, and re-embedding every chunk per question is not viable.
+            raise DocumentError("The hosted workspace uses lexical retrieval. Semantic retrieval is available when the project runs locally.")
 
     if provider == "openrouter":
         if key:
             key_source = "user"
-        elif settings.openrouter_ready:
-            key, key_source = settings.openrouter_api_key, "admin"
+        elif admin_key:
+            key, key_source = admin_key, "admin"
         else:
             raise DocumentError("Enter an OpenRouter API key, or set OPENROUTER_API_KEY with AI_ENABLED=true in .env.")
         model = model or settings.openrouter_model
@@ -150,7 +166,13 @@ def studio_route(ctx, headers, provider: str) -> AIRoute:
                 settings, client=ctx.http, retry_delay=_delay(ctx), api_key=key, model=model, key_source="user"
             )
             embedder = generator if retrieval == "semantic" and settings.gemini_embedding_model else None
-        elif settings.gemini_ready:
+        elif admin_key and settings.hosted:
+            key_source = "admin"
+            generator = LLMGateway(
+                settings, client=ctx.http, retry_delay=_delay(ctx), api_key=admin_key, model=model, key_source="admin"
+            )
+            embedder = None
+        elif admin_key:
             key_source = "admin"
             generator = (
                 ctx.gateway

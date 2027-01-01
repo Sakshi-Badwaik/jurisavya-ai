@@ -25,6 +25,8 @@ ABSTAIN_MESSAGE = (
 
 TAGLINE = "Legal Intelligence. Delivered with Clarity."
 
+MIN_ACCESS_TOKEN_LENGTH = 24
+
 
 def _truthy(value: str | None) -> bool:
     return (value or "").strip().lower() in {"1", "true", "yes", "on"}
@@ -65,10 +67,35 @@ class Settings:
     openrouter_model: str = "openrouter/free"
     openrouter_free_only: bool = True
     ai_lexical_fallback: bool = False
+    hosted_byok_enabled: bool = False
+    hosted_ai_requests_per_minute: int = 10
+    workspace_access_token: str = ""
+    hosted_admin_ai_enabled: bool = False
 
     @property
     def hosted(self) -> bool:
         return self.mode == "hosted"
+
+    @property
+    def hosted_byok(self) -> bool:
+        """Any hosted visitor may bring their own key. Administrator keys are never used for public visitors."""
+        return self.mode == "hosted" and self.hosted_byok_enabled
+
+    @property
+    def workspace_protected(self) -> bool:
+        """Hosted deployment with a workspace access code. Unlocked tabs get uploads and AI Settings."""
+        return self.mode == "hosted" and bool(self.workspace_access_token)
+
+    @property
+    def hosted_admin_ai(self) -> bool:
+        """Operator keys may serve hosted requests, but only requests that carry the workspace access code."""
+        return self.workspace_protected and self.hosted_admin_ai_enabled
+
+    def admin_key_for(self, provider: str) -> str:
+        key = self.openrouter_api_key if provider == "openrouter" else self.gemini_api_key
+        if self.mode == "local":
+            return key if self.ai_enabled else ""
+        return key if self.hosted_admin_ai else ""
 
     @property
     def gemini_ready(self) -> bool:
@@ -81,8 +108,8 @@ class Settings:
 
     @property
     def studio_enabled(self) -> bool:
-        """AI Model Studio, including bring-your-own-key, exists only in local mode."""
-        return self.mode == "local"
+        """AI Settings exist locally, and when hosted only with HOSTED_BYOK_ENABLED or a workspace access code."""
+        return self.mode == "local" or self.hosted_byok or self.workspace_protected
 
     @property
     def uploads_enabled(self) -> bool:
@@ -115,13 +142,22 @@ def load_settings() -> Settings:
         database_path = ROOT / database_path
 
     max_mb = float(os.environ.get("MAX_UPLOAD_MB") or "4")
+    if mode == "hosted":
+        # Vercel rejects request bodies above 4.5 MB before they reach the function.
+        max_mb = min(max_mb, 4.0)
+    token = (os.environ.get("WORKSPACE_ACCESS_TOKEN") or "").strip() if mode == "hosted" else ""
+    if len(token) < MIN_ACCESS_TOKEN_LENGTH:
+        token = ""
+    hosted_admin = bool(token) and _truthy(os.environ.get("HOSTED_ADMIN_AI_ENABLED"))
+    # Operator keys reach a hosted process only when they can be gated by the access code.
+    keep_keys = mode == "local" or hosted_admin
     return Settings(
         app_name=(os.environ.get("APP_NAME") or "Jurisavya AI").strip() or "Jurisavya AI",
         mode=mode,
         database_path=database_path,
         ai_enabled=ai_enabled,
         ai_provider=provider,
-        gemini_api_key=key,
+        gemini_api_key=key if keep_keys else "",
         gemini_model=(os.environ.get("GEMINI_MODEL") or "").strip(),
         gemini_embedding_model=(os.environ.get("GEMINI_EMBEDDING_MODEL") or "").strip(),
         embedding_dimensions=int(os.environ.get("EMBEDDING_DIMENSIONS") or "768"),
@@ -135,11 +171,15 @@ def load_settings() -> Settings:
         embed_usd_per_million=_optional_float("GEMINI_EMBED_USD_PER_MILLION"),
         root=ROOT,
         sample_dir=ROOT / "sample_documents",
-        openrouter_api_key=openrouter_key if mode == "local" else "",
+        openrouter_api_key=openrouter_key if keep_keys else "",
         openrouter_model=(os.environ.get("OPENROUTER_MODEL") or "openrouter/free").strip() or "openrouter/free",
         # Free-only is the default. Anything other than an explicit false keeps it on.
         openrouter_free_only=free_only_raw.lower() not in {"0", "false", "no", "off"},
         ai_lexical_fallback=_truthy(os.environ.get("AI_LEXICAL_FALLBACK")),
+        hosted_byok_enabled=mode == "hosted" and _truthy(os.environ.get("HOSTED_BYOK_ENABLED")),
+        hosted_ai_requests_per_minute=max(1, int(os.environ.get("HOSTED_AI_REQUESTS_PER_MINUTE") or "10")),
+        workspace_access_token=token,
+        hosted_admin_ai_enabled=hosted_admin,
     )
 
 
@@ -153,6 +193,11 @@ def public_config(settings: Settings) -> dict:
         "ai_provider": settings.ai_provider if settings.ai_enabled else None,
         "model": (settings.openrouter_model if settings.ai_provider == "openrouter" else settings.gemini_model) or None,
         "studio_enabled": settings.studio_enabled,
+        "hosted_byok": settings.hosted_byok,
+        "workspace_protected": settings.workspace_protected,
+        "hosted_admin_ai": settings.hosted_admin_ai,
+        "session_documents": settings.workspace_protected,
+        "copilot_modes": ["document", "knowledge", "extractive"] if settings.studio_enabled or settings.ai_enabled else ["extractive"],
         "semantic_retrieval_available": settings.ai_enabled
         and bool(settings.gemini_api_key)
         and bool(settings.gemini_embedding_model),

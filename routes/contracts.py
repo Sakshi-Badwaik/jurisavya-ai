@@ -17,6 +17,10 @@ router = APIRouter(prefix="/api/documents", tags=["contracts"])
 @router.post("/{document_id}/analyze")
 def analyze_document(document_id: str, ctx=Depends(get_ctx), route=Depends(get_route)):
     document, chunks = _load(ctx, document_id)
+    return analysis_payload(ctx, document, chunks, route)
+
+
+def analysis_payload(ctx, document: dict, chunks: list[dict], route) -> dict:
     with observability.collect() as events:
         analysis = analyze_contract(chunks, document["filename"], ctx.settings, ctx.gateway, route=route)
     ai_risks = analysis.pop("ai_risks", [])
@@ -42,6 +46,10 @@ def analyze_document(document_id: str, ctx=Depends(get_ctx), route=Depends(get_r
 @router.get("/{document_id}/risks")
 def get_risks(document_id: str, ctx=Depends(get_ctx)):
     document, chunks = _load(ctx, document_id)
+    return risk_payload(ctx, document, chunks)
+
+
+def risk_payload(ctx, document: dict, chunks: list[dict]) -> dict:
     rule_findings = assess_risks(chunks, document["filename"])
     if ctx.settings.mode == "local" and ctx.repo.writes_enabled:
         stored = ctx.repo.list_risks(document["id"])

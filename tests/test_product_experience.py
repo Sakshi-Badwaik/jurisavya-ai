@@ -130,11 +130,26 @@ def test_latency_distribution_uses_nearest_rank(tmp_path):
 
 def test_navigation_groups_and_screens_exist(client):
     html = client.get("/").text
-    assert "Workspace" in html and "AI Intelligence" in html
-    for screen in ("overview", "copilot", "library", "contract", "risk", "analytics", "benchmarks", "studio", "responsible"):
+    assert "Workspace" in html
+    for screen in ("overview", "copilot", "library", "contract", "risk", "studio", "responsible"):
         assert f'data-screen="{screen}"' in html
         assert f'id="{screen}"' in html
     assert 'id="confirm-dialog"' in html
+    nav = [label for label in ("Overview", "Legal Copilot", "Document Library", "Contract Intelligence", "Risk Intelligence", "AI Settings", "Responsible AI")]
+    positions = [html.index(f">{label}</button>") for label in nav]
+    assert positions == sorted(positions)
+
+
+def test_v11_ui_removals(client):
+    html = client.get("/").text
+    for removed in (
+        'data-screen="analytics"', 'data-screen="benchmarks"', "AI Analytics", "Model Benchmarking",
+        "portfolio-banner", 'class="disclaimer"', "sidebar-note", "Suggested questions", 'id="suggestions"',
+        'id="readiness"', 'id="report-links"', "Evaluation reports", "Reset demo", "Hosted demo", "AI Model Studio",
+    ):
+        assert removed not in html, removed
+    assert "Clear Workspace" in html and "Talk to Agent" in html and "Talk to Document" in html
+    assert "not a substitute for advice" in html  # concise disclosure kept in Responsible AI
 
 
 def test_hosted_config_hides_studio_and_uploads(hosted_client):

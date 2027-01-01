@@ -1,8 +1,8 @@
 {
-  "finished_at": "2027-01-01T12:50:24Z",
+  "finished_at": "2027-01-01T16:06:23Z",
   "browser": "Google Chrome (headless, local install) via the DevTools Protocol",
-  "passed": 89,
-  "total": 89,
+  "passed": 106,
+  "total": 106,
   "checks": [
     {
       "check": "Overview loads with KPIs",
@@ -280,6 +280,31 @@
       "detail": ""
     },
     {
+      "check": "Copilot offers three modes",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Knowledge mode hides the document picker",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Knowledge without a provider says so instead of answering",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "General answer is labeled and carries no citations",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Switching back restores the document picker",
+      "passed": true,
+      "detail": ""
+    },
+    {
       "check": "AI Analytics renders usage and cost",
       "passed": true,
       "detail": ""
@@ -440,6 +465,66 @@
       "detail": ""
     },
     {
+      "check": "Hosted BYOK: Mode label invites your own key",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Hosted BYOK: Banner says the operator's keys are never used",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Hosted BYOK: AI Model Studio is visible",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Hosted BYOK: Upload action stays hidden",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Hosted BYOK: Studio hides the administrator key option",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Hosted BYOK: Studio offers lexical retrieval only",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Hosted BYOK: Studio API refuses a request without the user's key",
+      "passed": true,
+      "detail": "400"
+    },
+    {
+      "check": "Hosted BYOK: Without a key, chat stays extractive",
+      "passed": true,
+      "detail": "extractive"
+    },
+    {
+      "check": "Hosted BYOK: Upload API is still refused",
+      "passed": true,
+      "detail": "403"
+    },
+    {
+      "check": "Hosted BYOK: Copilot offers three modes",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Hosted BYOK: Knowledge without a key points to AI Model Studio",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Hosted BYOK: No key material in browser storage",
+      "passed": true,
+      "detail": ""
+    },
+    {
       "check": "No JavaScript console errors or CSP violations",
       "passed": true,
       "detail": ""
@@ -466,12 +551,14 @@
     "copilot_mobile": "docs/screenshots/copilot-mobile.png",
     "contract_mobile": "docs/screenshots/contract-mobile.png",
     "benchmarks_mobile": "docs/screenshots/benchmarks-mobile.png",
-    "hosted_library": "docs/screenshots/hosted-library.png"
+    "hosted_library": "docs/screenshots/hosted-library.png",
+    "hosted_byok_copilot": "docs/screenshots/hosted-byok-copilot.png"
   },
   "console_errors": [],
   "failed_requests": [
-    "[hosted] 403 POST http://127.0.0.1:59779/api/ai/test (from anonymous)",
-    "[hosted] 403 DELETE http://127.0.0.1:59779/api/documents/sample-mutual-nda (from anonymous)",
-    "[hosted] 403 POST http://127.0.0.1:59779/api/documents/sample-mutual-nda/index (from anonymous)"
+    "[hosted] 403 POST http://127.0.0.1:58680/api/ai/test (from anonymous)",
+    "[hosted] 403 DELETE http://127.0.0.1:58680/api/documents/sample-mutual-nda (from anonymous)",
+    "[hosted] 403 POST http://127.0.0.1:58680/api/documents/sample-mutual-nda/index (from anonymous)",
+    "[hosted-byok] 400 POST http://127.0.0.1:58716/api/ai/test (from anonymous)"
   ]
 }

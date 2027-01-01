@@ -213,7 +213,7 @@ class LLMGateway:
 
     def _require_enabled(self) -> None:
         if self._user_key:
-            # A user key is supplied per request with consent, and only in local mode.
+            # A user key is supplied per request with consent. Studio is local, or hosted BYOK.
             if not self.settings.studio_enabled:
                 raise GatewayError("Cloud AI is disabled in the hosted demo.")
             return

@@ -295,7 +295,14 @@ class SqliteRepository:
         return events
 
     def ai_metrics(self) -> dict:
-        cloud_ops = ("embed_document", "embed_query", "generate_answer", "generate_contract_review", "test_connection")
+        cloud_ops = (
+            "embed_document",
+            "embed_query",
+            "generate_answer",
+            "generate_contract_review",
+            "generate_explanation",
+            "test_connection",
+        )
         marks = ",".join("?" for _ in cloud_ops)
         with self._connect() as conn:
             by_op = conn.execute(
@@ -381,7 +388,7 @@ class SqliteRepository:
             "provider_reported_cost_usd": reported["total"] if reported["n"] else None,
             "provider_reported_cost_calls": reported["n"],
             "successful_generations": sum(
-                row["ok"] for row in by_op if row["operation"] in ("generate_answer", "generate_contract_review")
+                row["ok"] for row in by_op if row["operation"] in ("generate_answer", "generate_contract_review", "generate_explanation")
             ),
             "estimated_cost_note": cost_note,
             "billed_cost_usd": None,

@@ -20,7 +20,13 @@ from services.textutil import utcnow
 
 RESULTS_DIR = ROOT / "evaluation" / "results"
 LATEST_PATH = RESULTS_DIR / "release_checks_latest.json"
-MOCKED_PROVIDER_FILES = {"test_cloud_ai", "test_openrouter", "test_provider_comparison", "test_provider_failures"}
+MOCKED_PROVIDER_FILES = {
+    "test_cloud_ai",
+    "test_openrouter",
+    "test_provider_comparison",
+    "test_provider_failures",
+    "test_hosted_byok",
+}
 
 
 def category(classname: str) -> str:

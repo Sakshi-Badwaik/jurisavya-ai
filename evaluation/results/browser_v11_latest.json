@@ -1,0 +1,341 @@
+{
+  "finished_at": "2027-01-01T16:39:27Z",
+  "passed": 65,
+  "total": 65,
+  "checks": [
+    {
+      "check": "protected: Sidebar has exactly the seven v1.1 items in order",
+      "passed": true,
+      "detail": "['Overview', 'Legal Copilot', 'Document Library', 'Contract Intelligence', 'Risk Intelligence', 'AI Settings', 'Responsible AI']"
+    },
+    {
+      "check": "protected: Requested UI items are removed",
+      "passed": true,
+      "detail": "[]"
+    },
+    {
+      "check": "protected: Clear Workspace button is visible",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "protected: Mode pill shows locked hosted workspace",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "protected: Upload is hidden while locked",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "protected: Library explains how to unlock uploads",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "protected: AI Settings shows the workspace access card",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "protected: Provider form is hidden while locked",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "protected: Wrong access code is rejected",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "protected: Correct access code unlocks the workspace",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "protected: Access code field is cleared after unlocking",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "protected: Provider form appears after unlocking",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "protected: Workspace key option is offered after unlocking",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "protected: Mode pill shows unlocked workspace",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "protected: Upload form is visible after unlocking",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "protected: Temporary-upload disclosure is shown",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "protected: Synthetic TXT upload is processed",
+      "passed": true,
+      "detail": "courier-agreement.txt processed and selected in Legal Copilot, Contract Intelligence, and Risk Intelligence."
+    },
+    {
+      "check": "protected: Upload is not listed by the server",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "protected: Copilot, Contract, and Risk dropdowns all contain and select the upload",
+      "passed": true,
+      "detail": "[True, True, True]"
+    },
+    {
+      "check": "protected: Library table lists the upload",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "protected: Preview shows the extracted text",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "protected: Search matches document text",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "protected: Type filter works",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "protected: Sort by name works",
+      "passed": true,
+      "detail": "['courier-agreement.txt', 'employment-agreement.txt', 'mutual-nda.pdf', 'vendor-services-agreement.docx']"
+    },
+    {
+      "check": "protected: Contract Intelligence reviews the upload",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "protected: Risk Intelligence assesses the upload",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "protected: Talk to Document and Talk to Agent switches are shown",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "protected: Talk to Document answers from the upload with a citation",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "protected: Extractive answer is labeled",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "protected: Talk to Agent hides the document selector",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "protected: Talk to Agent without a provider points to AI Settings",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "protected: Document thread is kept when switching modes",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "protected: Test connection needs consent first",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "protected: Connection test succeeds (mocked)",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "protected: Provider connects and the key field is cleared",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "protected: Mode pill shows the connected provider",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "protected: Connection test sent key, consent, and access code in headers only",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "protected: Talk to Agent shows the agent reply labeled general information",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "protected: Follow-up sends conversation history",
+      "passed": true,
+      "detail": "{\"question\": \"What about the other party?\", \"history\": [{\"role\": \"user\", \"content\": \"What is indemnification?\"}, {\"role\": \"assistant\", \"content\": \"Indemnification is a promise by one party to cover ce"
+    },
+    {
+      "check": "protected: Talk to Agent never sends document content",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "protected: Provider failure shows extractive fallback and recovery actions",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "protected: Talk to Document sends only the selected upload",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "protected: Continue with extractive disconnects cloud AI for the tab",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "protected: Key, access code, and document text are not in storage, cookies, or URL",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "protected: Protected workspace: no horizontal overflow at 1440px",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "protected: Protected workspace: no horizontal overflow at 390px",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "protected: Protected workspace: mobile navigation opens",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "protected: Second browser starts locked with no uploads",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "protected: Session routes refuse requests without the access code",
+      "passed": true,
+      "detail": "401"
+    },
+    {
+      "check": "protected: Clear Workspace removes uploads and conversations",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "protected: Overview upload works and opens the library",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "protected: Reload forgets uploads and locks the workspace",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "public: Public: AI Settings is hidden",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "public: Public: uploads are hidden",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "public: Public: Talk to Agent is hidden",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "public: Public: mode pill is accurate",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "public: Public: library explains uploads are off",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "public: Public: bundled example can be reviewed",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "public: Public: no horizontal overflow at 1440px",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "public: Public: no horizontal overflow at 390px",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "public: Public: mobile navigation opens",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "local: Local: mode pill is accurate",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "local: Local: AI Settings visible without access code",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "local: Local: upload is stored and selected everywhere",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "No JavaScript errors or CSP violations",
+      "passed": true,
+      "detail": ""
+    }
+  ],
+  "screenshots": {
+    "v11_library_upload": "docs/screenshots/v11-library-upload.png",
+    "v11_contract": "docs/screenshots/v11-contract-upload.png",
+    "v11_ai_settings": "docs/screenshots/v11-ai-settings.png",
+    "v11_talk_to_agent": "docs/screenshots/v11-talk-to-agent.png",
+    "v11_copilot_mobile": "docs/screenshots/v11-copilot-mobile.png",
+    "v11_overview": "docs/screenshots/v11-overview.png"
+  },
+  "console_errors": []
+}

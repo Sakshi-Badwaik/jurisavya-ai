@@ -47,7 +47,7 @@ def validate_filename(filename: str) -> str:
 
 def parse_bytes(data: bytes, filename: str, *, max_bytes: int | None = None) -> ParsedDocument:
     if max_bytes is not None and len(data) > max_bytes:
-        raise DocumentError("The file exceeds the 4 MB upload limit.", status_code=413)
+        raise DocumentError(f"The file exceeds the {max_bytes / (1024 * 1024):g} MB upload limit.", status_code=413)
     if not data:
         raise DocumentError("The file is empty.")
     ext = validate_filename(filename)

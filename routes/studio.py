@@ -9,7 +9,7 @@ import uuid
 
 from fastapi import APIRouter, Depends, Request
 
-from routes.deps import get_ctx
+from routes.deps import get_ctx, is_authorized, limit_hosted_ai
 from services import observability
 from services.ai_session import HEADER_MODEL, HEADER_PROVIDER, default_route, studio_route
 from services.errors import DocumentError, GatewayError
@@ -18,10 +18,14 @@ from services.failures import describe
 router = APIRouter(prefix="/api/ai", tags=["ai-model-studio"])
 
 CONSENT_TEXT = (
-    "When you activate a provider, the question and the retrieved excerpts of the selected synthetic document "
-    "are sent to that provider. With Gemini semantic retrieval, the question and any unindexed chunks are also "
-    "sent to Google for embedding. Free tiers may use submitted text to improve their services. "
-    "Use synthetic documents only."
+    "When you connect a provider, Talk to Document and contract review send your question and retrieved excerpts "
+    "of the selected document to that provider. With Gemini semantic retrieval, unindexed chunks are also sent to "
+    "Google for embedding. Talk to Agent sends only your messages in that conversation, never a document. "
+    "Free tiers may use submitted text to improve their services. Do not send confidential documents."
+)
+HOSTED_NOTE = (
+    "Hosted workspace: retrieval is lexical, requests are rate limited per connection, and nothing you send is "
+    "stored on the server. The workspace key is available only after unlocking with the access code."
 )
 KEY_POLICY = (
     "Your key stays in this browser tab's memory and is sent with each AI request in a header. "
@@ -32,15 +36,21 @@ KEY_POLICY = (
 
 def _require_studio(ctx) -> None:
     if not ctx.settings.studio_enabled:
-        raise DocumentError("AI Model Studio is disabled in the hosted demo.", status_code=403)
+        raise DocumentError("AI Settings are disabled in this public deployment.", status_code=403)
 
 
 @router.get("/providers")
-def providers(ctx=Depends(get_ctx)):
+def providers(request: Request, ctx=Depends(get_ctx)):
     _require_studio(ctx)
     settings = ctx.settings
+    authorized = is_authorized(request)
     return {
         "studio_enabled": True,
+        "hosted": settings.hosted,
+        "authorized": authorized,
+        "byok_allowed": not settings.hosted or settings.hosted_byok or authorized,
+        "hosted_note": HOSTED_NOTE if settings.hosted else None,
+        "retrieval_options": ["lexical"] if settings.hosted else ["semantic", "lexical"],
         "default_route": default_route(ctx).public(),
         "semantic_retrieval_available": bool(
             settings.ai_enabled and settings.gemini_api_key and settings.gemini_embedding_model
@@ -50,7 +60,7 @@ def providers(ctx=Depends(get_ctx)):
             {
                 "id": "gemini",
                 "label": "Google Gemini",
-                "admin_key_configured": settings.gemini_ready,
+                "admin_key_configured": authorized and bool(settings.admin_key_for("gemini")),
                 "default_model": settings.gemini_model or None,
                 "capabilities": ["generation", "embeddings"],
                 "free_only": None,
@@ -59,7 +69,7 @@ def providers(ctx=Depends(get_ctx)):
             {
                 "id": "openrouter",
                 "label": "OpenRouter",
-                "admin_key_configured": settings.openrouter_ready,
+                "admin_key_configured": authorized and bool(settings.admin_key_for("openrouter")),
                 "default_model": settings.openrouter_model,
                 "capabilities": ["generation"],
                 "free_only": settings.openrouter_free_only,
@@ -139,7 +149,10 @@ def _route(ctx, request: Request, *, with_model: bool):
             headers[HEADER_MODEL] = "gemini-3.5-flash-lite"
     # Discovery and tests only need the generator. Lexical retrieval avoids building an embedder.
     headers["x-ai-retrieval"] = "lexical"
-    return studio_route(ctx, headers, provider)
+    is_authorized(request)
+    route = studio_route(ctx, headers, provider)
+    limit_hosted_ai(request)
+    return route
 
 
 def _store(ctx, events: list[dict]) -> None:

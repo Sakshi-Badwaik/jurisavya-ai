@@ -14,7 +14,8 @@ from fastapi.templating import Jinja2Templates
 from config import load_settings, public_config
 from database.sample_repository import SAMPLE_SPECS, SampleRepository
 from database.sqlite_repository import SqliteRepository
-from routes import analytics, chat, contracts, documents, indexing, studio
+from routes import analytics, chat, contracts, documents, indexing, session, studio
+from services import access
 from services.errors import DocumentError
 from services.ingest import ingest_bytes
 from services.llm_gateway import LLMGateway
@@ -58,6 +59,7 @@ def create_app(settings=None) -> FastAPI:
     app.include_router(analytics.router)
     app.include_router(indexing.router)
     app.include_router(studio.router)
+    app.include_router(session.router)
     app.mount("/static", StaticFiles(directory=settings.root / "static"), name="static")
     templates = Jinja2Templates(directory=str(settings.root / "templates"))
 
@@ -74,15 +76,39 @@ def create_app(settings=None) -> FastAPI:
             "default-src 'self'; img-src 'self'; style-src 'self'; script-src 'self'; "
             "base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
         )
+        if settings.hosted:
+            response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+            if request.url.path.startswith("/api/"):
+                response.headers["Cache-Control"] = "no-store"
         return response
 
     @app.get("/api/health")
     def health():
-        return {"status": "ok", "app": settings.app_name, "mode": settings.mode, "ai_enabled": settings.ai_enabled}
+        return {
+            "status": "ok",
+            "app": settings.app_name,
+            "mode": settings.mode,
+            "ai_enabled": settings.ai_enabled,
+            "hosted_byok": settings.hosted_byok,
+            "workspace_protected": settings.workspace_protected,
+        }
 
     @app.get("/api/config")
     def config():
         return public_config(settings)
+
+    @app.post("/api/workspace/access")
+    def workspace_access(request: Request):
+        """Checks the access code sent in the header. The code is never stored server-side."""
+        if settings.hosted and not settings.workspace_protected:
+            raise DocumentError("This deployment has no protected workspace.", status_code=403)
+        if not access.check(settings, request.headers, request.client.host if request.client else None):
+            raise DocumentError("Enter the workspace access code.", status_code=401)
+        return {
+            "authorized": True,
+            "uploads": True,
+            "workspace_keys": {provider: bool(settings.admin_key_for(provider)) for provider in ("gemini", "openrouter")},
+        }
 
     @app.get("/")
     def index(request: Request):

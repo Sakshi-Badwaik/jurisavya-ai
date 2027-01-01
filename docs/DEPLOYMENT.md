@@ -15,7 +15,7 @@ Checked against Vercel's Python runtime and FastAPI documentation (last updated 
 - **Static files stay inside the function.** `app.mount("/static", ...)` serves CSS and JavaScript. Because the app has a top-level HTTP middleware (it sets the Content-Security-Policy, `nosniff`, and `no-referrer` headers), Vercel does not move `static/` to its CDN, so those headers apply to every asset. `static/` must not be excluded.
 - **Bundle trimming:** Vercel bundles every file it can reach, with no tree-shaking, up to 500 MB. `vercel.json` excludes only development files from the function: `tests/`, `docs/` (including screenshots), `scripts/`, the dev and held-out evaluation datasets, `requirements-dev.txt`, `pytest.ini`, and `AGENTS.md`. They stay in the repository.
 
-Kept in the function because hosted mode reads them at runtime: `templates/`, `static/`, `sample_documents/`, `prompts/`, `database/` (the read-only sample repository and schema), the evaluation modules, the golden and live datasets, and the saved reports in `evaluation/results/`. The hosted smoke test measured 84 of 139 repository files kept, about 1.2 MB before dependencies.
+Kept in the function because hosted mode reads them at runtime: `templates/`, `static/`, `sample_documents/`, `prompts/` (including `prompts/knowledge.py`), `database/` (the read-only sample repository and schema), the evaluation modules, the golden and live datasets, and the saved reports in `evaluation/results/`. The hosted smoke test on this branch measured 87 of 147 repository files kept, about 1.21 MB before dependencies.
 
 ### Why hosted mode is safe to publish
 
@@ -54,9 +54,9 @@ source .venv/bin/activate
 git status --short                       # expect nothing, or only files you mean to commit
 git check-ignore .env data/jurisavya.db  # both paths must print
 node --check static/js/app.js
-python -m evaluation.release_checks      # pytest plus golden set; expect 186 passed, golden 31/31
-python scripts/hosted_bundle_smoke.py    # expect 27/27 and "server errors: none"
-python scripts/browser_acceptance.py     # optional, needs Google Chrome; expect 89/89
+python -m evaluation.release_checks      # pytest plus golden set; v1.1 branch: 220 passed, golden 31/31
+python scripts/hosted_bundle_smoke.py    # v1.1 branch: 28/28 and "server errors: none"
+python scripts/browser_acceptance.py     # optional, needs Google Chrome; v1.1 branch: 106/106
 ```
 
 Then confirm that no secret is tracked. These commands print counts and file names, never values:
@@ -178,4 +178,69 @@ Then confirm in the Vercel dashboard that the project has no API-key variables, 
 
 ## Before turning on anything more
 
-Public cloud AI, public uploads, and public bring-your-own-key stay off. Each would need authentication, rate limits, abuse controls, a retention policy, and a provider data agreement first.
+Public uploads and operator-funded cloud AI stay off. Each would need authentication, rate limits, abuse controls, a retention policy, and a provider data agreement first. Hosted bring-your-own-key is the one exception, built in v1.1 behind a flag that is off by default (next section).
+
+## Hosted bring-your-own-key (v1.1)
+
+### What the flag changes
+
+`HOSTED_BYOK_ENABLED=true` in a hosted deployment turns on AI Model Studio and the General Legal Knowledge mode for keys that visitors enter themselves. Everything else in "Why hosted mode is safe to publish" still holds, with these exceptions:
+
+- Requests that carry the user's provider, key, and consent headers reach Gemini or OpenRouter. Requests without them stay extractive.
+- The operator's keys are never used. In hosted mode `GEMINI_API_KEY` and `OPENROUTER_API_KEY` are not loaded, and a Studio request without a user key is refused with 400.
+- Retrieval is lexical only. The hosted bundle has no vector index, and embedding every chunk on every question would be slow and would spend the user's quota. Semantic retrieval is refused with 400.
+- Free-only OpenRouter, consent, the key format check, provider endpoint allowlists (the gateways only call `generativelanguage.googleapis.com` and `openrouter.ai`), secret redaction, and the extractive fallback are unchanged.
+- AI requests are limited per client IP, per serverless instance (`HOSTED_AI_REQUESTS_PER_MINUTE`, default 10). Responses carry `Strict-Transport-Security` and, for `/api/`, `Cache-Control: no-store`.
+- Uploads, deletion, and indexing still return 403.
+
+### Security evaluation and blockers
+
+| Requirement | Status |
+| --- | --- |
+| Operator keys never exposed or used as a fallback | Met. Enforced in `config.py` and `services/ai_session.py`, covered by `tests/test_hosted_byok.py` |
+| User keys never persisted | Met for this code: memory-only in the tab, header per request, never logged, stored, or echoed by the app. **To verify:** whether Vercel's platform logs or any log drain capture request headers. Check Vercel's current logging documentation before enabling. |
+| Transport | HTTPS is enforced by Vercel. HSTS and `no-store` are added by the app. The CSP allows only same-origin scripts, styles, and requests. |
+| Cross-site use of a visitor's key | Low. Keys are sent in custom headers that another site cannot add without a CORS preflight, and the app sends no CORS headers. |
+| Rate limiting | **Blocker for public use.** The built-in limit lives in process memory, so it is per instance and resets when an instance recycles. It is not distributed protection. A distributed limit needs either Vercel Firewall rate-limit rules (check availability on your plan) or an external store, which this project does not add. |
+| Authentication | **Open decision.** There are no accounts. Because each visitor pays for their own provider calls, the main abuse risk is the deployment being used as a relay, which spends the project's Vercel function quota. Options: accept that risk for a portfolio demo, add a Vercel Firewall rule, or use Vercel Deployment Protection to restrict who can open the site. |
+| Function duration | Provider calls have a 60 s client timeout with up to two retries. A slow free model can exceed a short function limit and return a platform timeout instead of the labeled fallback. |
+| Provider data terms | Visitors accept their own provider's terms. Free tiers may log or train on submitted text; the consent text says so. |
+
+Recommendation: keep `HOSTED_BYOK_ENABLED` unset on production until the rate-limit and authentication decisions above are made. It can be enabled on a Preview deployment to review the experience.
+
+### Exact Vercel configuration changes
+
+Only when the owner approves enabling it:
+
+1. **Settings → Environment Variables:** add `HOSTED_BYOK_ENABLED` = `true` (Preview only at first, Production later if approved).
+2. Optional: add `HOSTED_AI_REQUESTS_PER_MINUTE` with a value lower than 10 to tighten the per-instance limit.
+3. Keep `APP_MODE=hosted` and `AI_ENABLED=false`. Add no `GEMINI_API_KEY` or `OPENROUTER_API_KEY`; they are ignored in hosted mode, so they could only leak through dashboard access.
+4. Optional but recommended for public use: a Vercel Firewall rate-limit rule on `/api/chat`, `/api/knowledge`, `/api/ai/*`, and `/api/documents/*/analyze`.
+5. Redeploy, because environment variable changes apply only to new deployments.
+
+To turn it off, remove `HOSTED_BYOK_ENABLED` and redeploy, or roll back.
+
+### Smoke tests with the flag on (no live AI call)
+
+```bash
+curl -s "$URL/api/config" | grep -o '"hosted_byok":[a-z]*'      # true
+curl -s "$URL/api/ai/providers" | grep -o '"admin_key_configured":[a-z]*'   # false, twice
+curl -s -o /dev/null -w '%{http_code}\n' -X POST "$URL/api/ai/test" \
+  -H 'X-AI-Provider: openrouter' -H 'X-AI-Consent: granted'       # 400: needs the user's key
+curl -s -X POST "$URL/api/knowledge" -H 'Content-Type: application/json' \
+  -d '{"question":"What is litigation?"}' | grep -o '"mode_label":"[^"]*"'   # knowledge_unavailable
+```
+
+A live check with a real key is a separate, explicitly approved step.
+
+## Protected workspace (v1.1 sprint)
+
+`WORKSPACE_ACCESS_TOKEN` (24+ random characters) turns the hosted site into a protected workspace. Visitors without the code get the public experience: bundled examples, extractive answers, rule-based review, no uploads, and no cloud AI. Visitors who enter the code in AI Settings get:
+
+- **Temporary uploads.** `POST /api/session/documents/parse` validates and parses PDF, DOCX, or TXT (4 MB cap, under Vercel's 4.5 MB body limit) and returns the text and chunks to the browser. Nothing is written to disk or shared memory. Chat, analysis, and risk requests carry the chunks back (`/api/session/chat|analyze|risks`), where they are bounds-checked and hashed again. Refreshing the tab discards them.
+- **Their own key** for Talk to Agent, Talk to Document, and contract review.
+- **The operator's key**, only if `HOSTED_ADMIN_AI_ENABLED=true`. Without both variables the operator keys are not loaded in hosted mode. With them, a request without the correct code is refused before any provider call.
+
+The code is held in tab memory, sent as `X-Workspace-Token`, compared in constant time, and never stored or logged by the app. Wrong codes are limited to 10 per minute per client per instance.
+
+Limits to accept before enabling: anyone holding the code can spend the operator key's quota, and the per-minute limits are per instance, not global. Use a dedicated, spend-capped provider key (an OpenRouter key credit limit, or a Google Cloud API-key quota), rotate the code by changing the variable and redeploying, and add a Vercel Firewall rate-limit rule on `/api/` if your plan includes one.

@@ -80,28 +80,38 @@ flowchart LR
 
 - **Providers:** Gemini (generation and embeddings) and OpenRouter (generation only). Generation and retrieval are configured independently, so OpenRouter can answer over Gemini semantic retrieval or over local lexical retrieval.
 - **Free-only OpenRouter:** only `openrouter/free` and verified `:free` models are allowed; an answer is discarded if OpenRouter reports a charge.
-- **Bring your own key (local only):** a key entered in AI Model Studio stays in that browser tab's memory and is sent in a header with each AI request after explicit consent. It is never written to the database, logs, browser storage, or URLs. Reloading the page forgets it.
+- **Bring your own key:** a key entered in AI Model Studio stays in that browser tab's memory and is sent in a header with each AI request after explicit consent. It is never written to the database, logs, browser storage, or URLs. Reloading the page forgets it. Locally this is always available; on the hosted demo only when the operator sets `HOSTED_BYOK_ENABLED=true` (v1.1, off by default).
 - **Failure recovery:** network restrictions, TLS interception, outages, rejected keys, rate limits, and quota errors are named, classified as connection, quality, or policy failures, and offered three recovery actions: change provider, test connection, or continue in extractive mode. TLS verification is never disabled.
+
+### Copilot modes (v1.1)
+
+Legal Copilot has three modes, chosen per browser tab:
+
+- **Document intelligence:** answers about the selected contract, with retrieval, verified citations, and abstention. Unchanged from v1.0.0.
+- **General legal knowledge:** the connected model explains a legal concept or term, such as "What is litigation?". The answer is labeled "General legal information. Not derived from your selected contract. Not legal advice." It has no citations. An answer that names a statute, case, or citation, states a legal time limit, amount, or percentage, or tells the reader what to do is withheld, because none of that can be verified here. Without a connected provider, the mode says so and does not answer.
+- **Extractive document review:** quotes the contract with no model and no key.
 
 ### Local and hosted modes
 
 | | Local | Hosted portfolio demo (Vercel) |
 | --- | --- | --- |
 | Documents | Bundled samples and your synthetic uploads | Three bundled synthetic contracts, read-only |
-| Answers | Extractive by default; Gemini or OpenRouter with consent | Extractive and rule-based only |
-| Cloud AI, Studio, BYOK | Available | Off, even if keys or headers are supplied |
+| Answers | Extractive by default; Gemini or OpenRouter with consent | Extractive and rule-based by default |
+| Cloud AI from `.env` | Available | Off, even if keys are present in the environment |
+| Studio, BYOK, general legal knowledge | Available | Off by default. With `HOSTED_BYOK_ENABLED=true`: the user's own key only, never the operator's; lexical retrieval only; rate limited per connection |
 | Uploads, delete, indexing | Available | Refused with 403 |
 | Storage | SQLite in `data/` | Nothing written; activity counters live in the browser tab |
 | Evaluations | Offline runs on demand; live runs from the command line with approval | Saved results only |
 
-Hosted mode turns on when `VERCEL` is set or `APP_MODE=hosted`, and cannot be switched off by request headers or other environment variables. Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+Hosted mode turns on when `VERCEL` is set or `APP_MODE=hosted`, and cannot be switched off by request headers or other environment variables. `HOSTED_BYOK_ENABLED=true` is the only switch that lets hosted requests reach a provider, and then only with a key the user sends; uploads, deletion, and indexing stay refused. Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 ## Responsible AI
 
 - Quote the source or abstain; never invent clauses, statutes, or scores.
 - Severity is a review priority, not a legal conclusion. There is no overall "safety" score.
 - Documents are treated as data: planted instructions aimed at AI systems are skipped and never quoted as evidence.
-- Cloud calls need consent; the hosted demo never makes one.
+- Cloud calls need consent. The hosted demo makes none unless bring-your-own-key is enabled and the user connects their own key.
+- General legal knowledge is labeled as general information, carries no citations, and is withheld if it names authorities, states legal figures, or gives advice.
 - Synthetic documents only. Free tiers may log submitted text.
 
 More: [docs/RESPONSIBLE_AI.md](docs/RESPONSIBLE_AI.md).
@@ -132,9 +142,9 @@ That run made 53 calls with 0 errors, used about 33,000 tokens, and had a 2.1 s 
 | Held-out split, Phase 5 dataset (measured once, not rerun) | 11/19, extractive |
 | Original dataset, extractive baseline today | 14/25 |
 | Replay of recorded live answers through the current verifier | 17/17 |
-| Automated tests | 186 passed (95 offline, 91 mocked provider tests), no network |
-| Browser acceptance, desktop, mobile, and hosted mode | 89/89 |
-| Hosted smoke test from a read-only Vercel-like bundle | 27/27 |
+| Automated tests | v1.0.0: 186 passed (95 offline, 91 mocked provider tests). v1.1 branch: 220 passed, adding 34 hosted BYOK and general-knowledge tests. No network. |
+| Browser acceptance, desktop, mobile, hosted, and hosted BYOK | v1.0.0: 89/89. v1.1 branch: 106/106 |
+| Hosted smoke test from a read-only Vercel-like bundle | v1.0.0: 27/27. v1.1 branch: 28/28 |
 
 Method, caveats, and every saved report: [docs/EVALUATION.md](docs/EVALUATION.md).
 
@@ -187,6 +197,8 @@ The public demo targets Vercel's native FastAPI support: `app.py` exposes `app`,
 
 The production deployment at [jurisavya-ai.vercel.app](https://jurisavya-ai.vercel.app/) passed the post-deployment smoke tests on 1 Jan 2027. It reports hosted mode with AI off, refuses Studio, upload, delete, and index requests with 403 even when fake key and consent headers are sent, serves the security headers on pages and assets, and shows no browser console errors. Its API responses, page, and static assets match a local hosted-mode run of the same commit.
 
+v1.1 adds an optional hosted bring-your-own-key mode. It is off unless `HOSTED_BYOK_ENABLED=true` is set in Vercel, and it should stay off until the security requirements in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#hosted-bring-your-own-key-v11) are accepted.
+
 ## Limitations
 
 - A portfolio prototype, not a legal product. No claim of legal accuracy.
@@ -195,6 +207,8 @@ The production deployment at [jurisavya-ai.vercel.app](https://jurisavya-ai.verc
 - Lexical retrieval misses many paraphrases; rules miss clauses worded far from their patterns.
 - No accounts, multi-user workspaces, contract comparison, drafting, OCR, or legal research.
 - The hosted demo forgets everything when the tab closes.
+- Hosted bring-your-own-key has no user accounts, and its rate limit is per serverless instance, not distributed. Semantic retrieval is not available when hosted.
+- General legal knowledge is unverified model output. The filters catch named authorities, figures, and advice by pattern, not by meaning, so some errors can pass.
 
 ## Roadmap
 

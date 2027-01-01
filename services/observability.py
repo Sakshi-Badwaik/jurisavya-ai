@@ -9,7 +9,14 @@ from __future__ import annotations
 from contextlib import contextmanager
 from contextvars import ContextVar
 
-CLOUD_OPERATIONS = {"embed_document", "embed_query", "generate_answer", "generate_contract_review", "test_connection"}
+CLOUD_OPERATIONS = {
+    "embed_document",
+    "embed_query",
+    "generate_answer",
+    "generate_contract_review",
+    "generate_explanation",
+    "test_connection",
+}
 
 _trace: ContextVar[list[dict] | None] = ContextVar("jurisavya_trace", default=None)
 

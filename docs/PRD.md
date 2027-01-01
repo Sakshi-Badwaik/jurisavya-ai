@@ -95,6 +95,18 @@ P0 is the local review path and the tests that protect it. P1 is optional Gemini
 - Release acceptance: all tests pass, golden 31/31, dev 13/13, replay 17/17, browser acceptance and the read-only hosted bundle smoke test pass, and a secret scan of tracked files and history finds nothing.
 - README, case study, demo script, and deployment runbook make no claim of legal accuracy, usage, or validated business outcomes.
 
+## v1.1 requirements: hosted AI copilot and general legal knowledge
+
+- Legal Copilot offers three modes: Document intelligence (grounded, cited, abstains), General legal knowledge (model explanation of a legal concept, no document), and Extractive document review (no model, no key).
+- General answers are labeled as general information, not derived from the selected contract, and not legal advice. They never name statutes, cases, or citations, state legal figures, or give advice; an answer that does is withheld.
+- Without a connected provider, General legal knowledge says so and does not answer.
+- Hosted bring-your-own-key exists behind `HOSTED_BYOK_ENABLED`, off by default. With it, hosted visitors can connect, test, activate, and disconnect their own Gemini or OpenRouter key. The operator's keys are never used or exposed.
+- Keys stay session-only and request-scoped: never in SQLite, browser storage, logs, URLs, responses, or Git.
+- Hosted requests stay stateless. Uploads, deletion, and indexing stay refused. Hosted retrieval is lexical over the bundled fictional contracts.
+- Hosted AI requests are rate limited per connection. The limit is documented as per-instance, not distributed.
+- Acceptance: all v1.0.0 tests and browser checks still pass; new tests cover BYOK, credential isolation, authorization, general knowledge, grounding, provider failures, and hosted security.
+- Release gate for turning the flag on in production: the owner accepts or resolves the rate-limit and authentication items in `docs/DEPLOYMENT.md`.
+
 ## Success metrics
 
 North Star: the percentage of contract-review tasks that finish with a verified supporting excerpt.
@@ -109,7 +121,8 @@ Guardrails: citation correctness on the golden set, abstention on unanswerable q
 
 - Lexical retrieval misses paraphrases that share no content words. Semantic retrieval needs a paid API key and a re-embed when the model changes.
 - Rule-based extraction will miss clauses that are worded differently from the patterns.
-- A public cloud key would need rate limits that this prototype does not have.
+- A public cloud key would need rate limits that this prototype does not have. v1.1 hosted BYOK avoids operator keys entirely, but its per-instance rate limit is not distributed protection.
+- General legal knowledge is unverified model output; pattern checks do not catch factual errors.
 - The golden set is written against three known fictional documents, so a perfect score does not predict performance on arbitrary contracts.
 
 ## Out of scope
