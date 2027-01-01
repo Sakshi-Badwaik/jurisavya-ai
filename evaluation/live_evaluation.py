@@ -12,6 +12,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import statistics
 import sys
@@ -350,6 +351,7 @@ def main(argv: list[str] | None = None) -> int:
         "started_at": started_at,
         "finished_at": utcnow(),
         "dataset": dataset_path.name,
+        "dataset_sha256": hashlib.sha256(dataset_path.read_bytes()).hexdigest(),
         "split": args.split,
         "subset": args.subset,
         "live": bool(gateway),

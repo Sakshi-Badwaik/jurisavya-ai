@@ -73,6 +73,10 @@ Every extracted field is marked review required. Every risk includes a question 
 
 A conflict finding quotes both operative clauses. Each finding shows whether it came from a rule, from cloud AI, or from a rule confirmed by AI. When a rule's "missing" finding is withdrawn because the model quoted the provision, the screen shows the withdrawal and the quote rather than hiding it. The interface says severity is a priority, not a verdict, and it never calls a contract legally safe or unsafe.
 
+## In-product transparency
+
+The Responsible AI screen restates the disclaimer and covers document-grounded answers, semantic and lexical retrieval, evidence verification, citation validation, abstention, prompt injection limits, provider data sharing, temporary API credentials, human legal oversight, synthetic documents only, and evaluation limits, followed by a hosted-versus-local capability table. Every answer carries a source label: Semantic RAG (cloud retrieval and generation), Lexical RAG + cloud generation, Extractive answer (no model), Extractive fallback, or Guardrail (not sent to a model). Abstentions add "Insufficient evidence". Fallbacks say why and state that no other provider was tried. The benchmarking screen keeps historical live, offline, mocked, replay, and human-reviewed results apart and never compares scores across datasets.
+
 ## Legal limitations
 
 The disclaimer on every screen says Jurisavya AI is not a substitute for a qualified legal professional. Provisions that were not detected are review gaps, not proof of absence or findings that the law was broken. No result in this repository has been reviewed by a lawyer. Nothing here claims production legal accuracy. The sample agreements are labeled synthetic.
@@ -89,5 +93,6 @@ The disclaimer on every screen says Jurisavya AI is not a substitute for a quali
 - A verifier-added conflict citation is chosen by a figure and two shared content words. It is always a verbatim sentence and is labeled, but it could be a related sentence rather than the best one. A person should read both sides.
 - Live results vary between runs at the same settings. One run is not a stable rate.
 - The Phase 5 held-out contracts were written by the same author as the rules. Their 100% rule-risk score is probably optimistic.
-- Lexical answers can quote headings and near-miss sentences. On the held-out set, "How much does storage cost?" quoted the liability clause because "cost" matched "costs".
+- Lexical answers could quote headings and near-miss sentences. On the held-out set, "How much does storage cost?" quoted the liability clause because "cost" matched "costs". Phase 6 stops quoting headings and drops sentences well below the best match, but a synonym table can still pull in a related sentence that does not answer the question. The synonyms are hand-written and cover a small vocabulary.
+- The interface is in-product guidance, not a safety claim. The Responsible AI screen lists what each mode can and cannot do; it makes no accuracy or compliance claim.
 - A future public cloud deployment would need authentication and abuse limits before any key is exposed. Hosted mode forces cloud AI off, and tests cover that.

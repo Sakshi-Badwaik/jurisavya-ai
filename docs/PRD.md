@@ -33,7 +33,7 @@ When I review a contract, I want the obligations, key terms, and possible risks,
 
 ## User journey
 
-1. Open the dashboard and see real counts, or an empty state.
+1. Open the Overview and see real counts, or an empty state, with a five-step guide that can be dismissed and a sample walkthrough that needs no key.
 2. Open a document from the library.
 3. Ask a question and read the quote, or see the abstention sentence.
 4. Run clause extraction and check anything marked not found.
@@ -48,6 +48,17 @@ When I review a contract, I want the obligations, key terms, and possible risks,
 - Flag the agreed risk categories only when the rule matches, with evidence.
 - Record questions, latency, feedback, and cloud usage when a local database is in use.
 - Serve the same three contracts in a stateless hosted demo without uploads.
+- Show saved evaluation results on a benchmarking screen, grouped by dataset, with result types labeled. Never compare across datasets. Never show an unmeasured provider as 0%.
+- Preview a live benchmark (cases, requests, cost when known, limitations) without starting it. Live runs need explicit approval and the command line.
+- Label every answer as Semantic RAG, Lexical RAG + cloud generation, Extractive answer, Extractive fallback, or Guardrail, add "Insufficient evidence" to abstentions, and explain any fallback.
+
+## Product experience requirements (Phase 6)
+
+- Design tokens: navy #0F172A, slate #1E293B, gold #C9A96E, background #F8FAFC, surface #FFFFFF, text #0F172A and #64748B, success #15803D, warning #B45309, critical #B91C1C. System fonts, no framework.
+- Two navigation groups (Workspace and AI Intelligence), a mobile menu, and no non-functional items.
+- Text contrast meets WCAG AA; keyboard users can reach every control with a visible focus ring; a skip link leads to the content.
+- No horizontal overflow at 390 px. Destructive actions ask for confirmation.
+- Every screen is covered by `scripts/browser_acceptance.py`.
 
 ## Non-functional requirements
 
@@ -73,6 +84,7 @@ P0 is the local review path and the tests that protect it. P1 is optional Gemini
 - Risk findings that quote the document use text that is actually in the document.
 - Hosted mode returns 403 for upload and delete.
 - The golden set meets the stated targets on the fictional corpus, and the report says so only after a real run.
+- The browser acceptance script passes on desktop and mobile with no console errors, CSP violations, or failed requests.
 
 ## Success metrics
 

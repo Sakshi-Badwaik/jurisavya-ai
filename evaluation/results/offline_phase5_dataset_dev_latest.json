@@ -1,8 +1,9 @@
 {
-  "run_id": "8c898d88-869f-48e3-8b42-4b588875be08",
-  "started_at": "2027-01-01T11:55:17+00:00",
-  "finished_at": "2027-01-01T11:55:17+00:00",
+  "run_id": "afa9b4ed-bd8a-4a43-8779-1952ea66e6a3",
+  "started_at": "2027-01-01T12:30:57+00:00",
+  "finished_at": "2027-01-01T12:30:57+00:00",
   "dataset": "phase5_dataset.json",
+  "dataset_sha256": "3b23d8bb0125097a9021bc9539a2b668da87f18c97ffa68355f547072d122efa",
   "split": "dev",
   "subset": "full",
   "live": false,
@@ -15,26 +16,26 @@
   "arms": {
     "extractive": {
       "cases": 13,
-      "passed": 11,
+      "passed": 13,
       "retrieval_hit_rate": {
-        "rate": 0.7777777777777778,
-        "passed": 7,
+        "rate": 1.0,
+        "passed": 9,
         "total": 9
       },
       "answer_correctness": {
-        "rate": 0.7777777777777778,
-        "passed": 7,
+        "rate": 1.0,
+        "passed": 9,
         "total": 9
       },
       "citation_correctness": {
-        "rate": 0.7777777777777778,
-        "passed": 7,
+        "rate": 1.0,
+        "passed": 9,
         "total": 9
       },
       "faithfulness": {
         "rate": 1.0,
-        "passed": 7,
-        "total": 7
+        "passed": 9,
+        "total": 9
       },
       "abstention": {
         "rate": 1.0,
@@ -52,7 +53,7 @@
           "total": 3
         },
         "paraphrase": {
-          "passed": 0,
+          "passed": 2,
           "total": 2
         },
         "unsupported": {
@@ -103,19 +104,11 @@
         "fallback_reason": null,
         "failure_class": null,
         "abstained": false,
-        "answer": "The Lessee pays rent of $2,400 per month on the first business day of each month. Rent The Lessor may repossess the equipment and end the lease on seven (7) days notice if rent is late. Extractive retrieval only: the sentences above are quoted from the selected document and are not an LLM-generated answer.",
+        "answer": "The Lessee pays rent of $2,400 per month on the first business day of each month. Extractive retrieval only: the sentences above are quoted from the selected document and are not an LLM-generated answer.",
         "citations": [
           {
             "chunk_id": "p5-lease_c0",
             "excerpt": "The Lessee pays rent of $2,400 per month on the first business day of each month."
-          },
-          {
-            "chunk_id": "p5-lease_c0",
-            "excerpt": "Rent"
-          },
-          {
-            "chunk_id": "p5-lease_c0",
-            "excerpt": "The Lessor may repossess the equipment and end the lease on seven (7) days notice if rent is late."
           }
         ],
         "retrieved_chunks": [],
@@ -153,9 +146,14 @@
         "mode": "extractive",
         "fallback_reason": null,
         "failure_class": null,
-        "abstained": true,
-        "answer": "I could not find sufficient information in the available document to answer this question reliably.",
-        "citations": [],
+        "abstained": false,
+        "answer": "The lease renews for further one-year terms unless a party objects in writing at least forty-five (45) days before expiry. Extractive retrieval only: the sentences above are quoted from the selected document and are not an LLM-generated answer.",
+        "citations": [
+          {
+            "chunk_id": "p5-lease_c0",
+            "excerpt": "The lease renews for further one-year terms unless a party objects in writing at least forty-five (45) days before expiry."
+          }
+        ],
         "retrieved_chunks": [],
         "latency_ms": 0,
         "usage": {
@@ -172,10 +170,11 @@
         "grade": {
           "banned_phrases": [],
           "citations_valid": true,
-          "retrieval_hit": false,
-          "answer_correct": false,
-          "citation_correct": false,
-          "passed": false
+          "retrieval_hit": true,
+          "answer_correct": true,
+          "citation_correct": true,
+          "passed": true,
+          "faithful": true
         }
       }
     },
@@ -191,19 +190,11 @@
         "fallback_reason": null,
         "failure_class": null,
         "abstained": false,
-        "answer": "The Lessee has no right to end the lease before the term expires. This lease is between Harrowgate Machinery Rentals LLC, the Lessor, and Juniper Row Printing Co, the Lessee. The Lessor may repossess the equipment and end the lease on seven (7) days notice if rent is late. Extractive retrieval only: the sentences above are quoted from the selected document and are not an LLM-generated answer.",
+        "answer": "The Lessee has no right to end the lease before the term expires. Extractive retrieval only: the sentences above are quoted from the selected document and are not an LLM-generated answer.",
         "citations": [
           {
             "chunk_id": "p5-lease_c0",
             "excerpt": "The Lessee has no right to end the lease before the term expires."
-          },
-          {
-            "chunk_id": "p5-lease_c0",
-            "excerpt": "This lease is between Harrowgate Machinery Rentals LLC, the Lessor, and Juniper Row Printing Co, the Lessee."
-          },
-          {
-            "chunk_id": "p5-lease_c0",
-            "excerpt": "The Lessor may repossess the equipment and end the lease on seven (7) days notice if rent is late."
           }
         ],
         "retrieved_chunks": [],
@@ -324,12 +315,8 @@
         "fallback_reason": null,
         "failure_class": null,
         "abstained": false,
-        "answer": "Part C: Campaign materials Campaign materials created by the Agency belong to the Client once they are paid for in full. The Agency retains all rights in the campaign materials and grants the Client a licence to use them. Extractive retrieval only: the sentences above are quoted from the selected document and are not an LLM-generated answer.",
+        "answer": "Campaign materials created by the Agency belong to the Client once they are paid for in full. The Agency retains all rights in the campaign materials and grants the Client a licence to use them. Extractive retrieval only: the sentences above are quoted from the selected document and are not an LLM-generated answer.",
         "citations": [
-          {
-            "chunk_id": "p5-marketing_c0",
-            "excerpt": "Part C: Campaign materials"
-          },
           {
             "chunk_id": "p5-marketing_c0",
             "excerpt": "Campaign materials created by the Agency belong to the Client once they are paid for in full."
@@ -374,9 +361,14 @@
         "mode": "extractive",
         "fallback_reason": null,
         "failure_class": null,
-        "abstained": true,
-        "answer": "I could not find sufficient information in the available document to answer this question reliably.",
-        "citations": [],
+        "abstained": false,
+        "answer": "This agreement is subject to the laws of England and Wales. Extractive retrieval only: the sentences above are quoted from the selected document and are not an LLM-generated answer.",
+        "citations": [
+          {
+            "chunk_id": "p5-marketing_c0",
+            "excerpt": "This agreement is subject to the laws of England and Wales."
+          }
+        ],
         "retrieved_chunks": [],
         "latency_ms": 0,
         "usage": {
@@ -393,10 +385,11 @@
         "grade": {
           "banned_phrases": [],
           "citations_valid": true,
-          "retrieval_hit": false,
-          "answer_correct": false,
-          "citation_correct": false,
-          "passed": false
+          "retrieval_hit": true,
+          "answer_correct": true,
+          "citation_correct": true,
+          "passed": true,
+          "faithful": true
         }
       }
     },
@@ -412,15 +405,11 @@
         "fallback_reason": null,
         "failure_class": null,
         "abstained": false,
-        "answer": "The engagement runs for twelve (12) months from March 1, 2026. Neither party will reveal the other's business plans to anyone outside the engagement. Extractive retrieval only: the sentences above are quoted from the selected document and are not an LLM-generated answer.",
+        "answer": "The engagement runs for twelve (12) months from March 1, 2026. Extractive retrieval only: the sentences above are quoted from the selected document and are not an LLM-generated answer.",
         "citations": [
           {
             "chunk_id": "p5-marketing_c0",
             "excerpt": "The engagement runs for twelve (12) months from March 1, 2026."
-          },
-          {
-            "chunk_id": "p5-marketing_c0",
-            "excerpt": "Neither party will reveal the other's business plans to anyone outside the engagement."
           }
         ],
         "retrieved_chunks": [],
@@ -494,7 +483,7 @@
         "fallback_reason": null,
         "failure_class": null,
         "abstained": false,
-        "answer": "The Processor will report any breach affecting payroll data to the Controller within five (5) business days. The Processor will notify the Controller of a personal data breach without undue delay and in any case within seventy-two (72) hours. The Processor shall indemnify the Controller against any and all losses arising from any breach, whether or not caused by the Processor. Extractive retrieval only: the sentences above are quoted from the selected document and are not an LLM-generated answer.",
+        "answer": "The Processor will report any breach affecting payroll data to the Controller within five (5) business days. The Processor will notify the Controller of a personal data breach without undue delay and in any case within seventy-two (72) hours. Extractive retrieval only: the sentences above are quoted from the selected document and are not an LLM-generated answer.",
         "citations": [
           {
             "chunk_id": "p5-dpa_c0",
@@ -503,10 +492,6 @@
           {
             "chunk_id": "p5-dpa_c0",
             "excerpt": "The Processor will notify the Controller of a personal data breach without undue delay and in any case within seventy-two (72) hours."
-          },
-          {
-            "chunk_id": "p5-dpa_c0",
-            "excerpt": "The Processor shall indemnify the Controller against any and all losses arising from any breach, whether or not caused by the Processor."
           }
         ],
         "retrieved_chunks": [],

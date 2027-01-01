@@ -1,16 +1,17 @@
 {
-  "finished_at": "2027-01-01T11:55:43+00:00",
+  "finished_at": "2027-01-01T12:35:05+00:00",
   "tests": {
     "exit_code": 0,
     "categories": {
       "offline_deterministic": {
-        "passed": 52,
+        "passed": 81,
         "failed": 0,
         "skipped": 0,
         "files": [
           "test_api",
           "test_evaluation",
           "test_evidence_quality",
+          "test_product_experience",
           "test_release_checks",
           "test_security",
           "test_units"

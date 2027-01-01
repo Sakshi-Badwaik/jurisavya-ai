@@ -4,9 +4,12 @@ The current product is the review prototype: upload, quote, cite, and flag poten
 
 ## Next
 
+- A fresh held-out set written by someone other than the rule author, with its provenance recorded. The Phase 5 held-out split is no longer a clean estimate for the lexical path.
 - A reviewer control that marks a task done, so the North Star can be computed instead of inferred from raw events
-- More fictional contracts whose wording is farther from the rules, to see where extraction breaks
-- A recorded semantic-retrieval run once an owner supplies a key and agrees to the spend
+- Human review of a sample of answers and risk findings, recorded in the empty "human-reviewed" benchmark slot
+- An OpenRouter comparison from a network that allows `openrouter.ai`, with approval; the benchmark screen already has the slot and the runner preview
+- Repeated live runs to report variance, since one run is not a rate
+- Persisted review status per risk finding (today it is shown as "Needs human review" and not stored)
 
 ## Later, only with an explicit decision
 

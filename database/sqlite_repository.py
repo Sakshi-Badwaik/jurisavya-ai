@@ -324,6 +324,15 @@ class SqliteRepository:
             retrieval = conn.execute(
                 "SELECT retrieval_method, COUNT(*) AS n FROM ai_events WHERE operation = 'retrieve' GROUP BY retrieval_method"
             ).fetchall()
+            latency_rows = conn.execute(
+                f"""SELECT COALESCE(provider, 'gemini') AS provider_name, operation, latency_ms FROM ai_events
+                WHERE status = 'ok' AND latency_ms IS NOT NULL AND operation IN ({marks})""",
+                cloud_ops,
+            ).fetchall()
+            reported = conn.execute(
+                f"SELECT SUM(provider_cost_usd) AS total, COUNT(provider_cost_usd) AS n FROM ai_events WHERE status = 'ok' AND operation IN ({marks})",
+                cloud_ops,
+            ).fetchone()
         operations = []
         calls = ok_calls = priced = 0
         cost_total = 0.0
@@ -368,6 +377,12 @@ class SqliteRepository:
             "retrieval_methods": {row["retrieval_method"]: row["n"] for row in retrieval},
             "operations": operations,
             "estimated_paid_tier_cost_usd": cost,
+            "latency_distribution": _latency_distribution(latency_rows),
+            "provider_reported_cost_usd": reported["total"] if reported["n"] else None,
+            "provider_reported_cost_calls": reported["n"],
+            "successful_generations": sum(
+                row["ok"] for row in by_op if row["operation"] in ("generate_answer", "generate_contract_review")
+            ),
             "estimated_cost_note": cost_note,
             "billed_cost_usd": None,
             "billed_cost_note": (
@@ -736,3 +751,24 @@ def _fallback_classes(rows) -> dict:
         kind = row["error_kind"] if row["error_kind"] in KINDS else kind_of(row["error"])
         counts[KINDS[kind][0]] += row["n"]
     return counts
+
+
+def _latency_distribution(rows) -> list[dict]:
+    """Nearest-rank percentiles of successful call latency, per provider and operation kind."""
+    groups: dict[tuple[str, str], list[int]] = {}
+    for row in rows:
+        kind = "embedding" if row["operation"].startswith("embed") else "generation"
+        groups.setdefault((row["provider_name"], kind), []).append(int(row["latency_ms"]))
+    result = []
+    for (provider, kind), values in sorted(groups.items()):
+        values.sort()
+
+        def rank(share: float) -> int:
+            return values[max(0, min(len(values) - 1, -(-int(share * 100) * len(values) // 100) - 1))]
+
+        result.append(
+            {"provider": provider, "kind": kind, "calls": len(values), "min_ms": values[0],
+             "p50_ms": rank(0.5), "p90_ms": rank(0.9), "max_ms": values[-1]}
+        )
+    return result
+

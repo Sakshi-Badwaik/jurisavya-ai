@@ -1,7 +1,7 @@
 """Usage metrics, feedback, and the deterministic evaluation endpoint."""
 
 from pydantic import BaseModel, Field
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 
 from routes.deps import get_ctx
 from services.analytics import build_dashboard
@@ -64,6 +64,37 @@ def evaluation_summary():
     from evaluation.dashboard import build_summary
 
     return build_summary()
+
+
+@router.get("/evaluation/benchmarks")
+def evaluation_benchmarks():
+    """Saved benchmark results by type and dataset. This endpoint never calls a model."""
+    from evaluation.benchmarks import build_benchmarks
+
+    return build_benchmarks()
+
+
+@router.get("/evaluation/benchmark-preview")
+def benchmark_preview(
+    dataset: str = "live_dataset.json",
+    split: str = "all",
+    subset: str = "core",
+    providers: str = "gemini",
+    retrieval: str = "semantic",
+    ctx=Depends(get_ctx),
+):
+    """Plan for a live comparison. It cannot start one: live runs are command-line only, with approval."""
+    from evaluation.benchmarks import preview
+
+    if split not in ("all", "dev", "heldout") or subset not in ("core", "full") or retrieval not in ("semantic", "lexical"):
+        raise HTTPException(status_code=422, detail="Unsupported split, subset, or retrieval.")
+    try:
+        return preview(
+            ctx.settings, dataset=dataset, split=split, subset=subset,
+            providers=[item.strip() for item in providers.split(",")], retrieval=retrieval,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.post("/feedback")

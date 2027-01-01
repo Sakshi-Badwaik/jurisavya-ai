@@ -1,8 +1,9 @@
 {
-  "run_id": "4fdb2d93-5f61-4442-8330-ac7caa8f1bbc",
-  "started_at": "2027-01-01T11:55:18+00:00",
-  "finished_at": "2027-01-01T11:55:18+00:00",
+  "run_id": "005e14a7-096e-4f1f-b8df-587dd15753ff",
+  "started_at": "2027-01-01T12:30:58+00:00",
+  "finished_at": "2027-01-01T12:30:58+00:00",
   "dataset": "live_dataset.json",
+  "dataset_sha256": "ecccd70a4884620d3d55e455c1f9a5ffec2697fe0b06f3b1f348649df7929b3b",
   "split": "all",
   "subset": "full",
   "live": false,
@@ -17,8 +18,8 @@
       "cases": 25,
       "passed": 14,
       "retrieval_hit_rate": {
-        "rate": 0.47058823529411764,
-        "passed": 8,
+        "rate": 0.5294117647058824,
+        "passed": 9,
         "total": 17
       },
       "answer_correctness": {
@@ -33,8 +34,8 @@
       },
       "faithfulness": {
         "rate": 1.0,
-        "passed": 10,
-        "total": 10
+        "passed": 11,
+        "total": 11
       },
       "abstention": {
         "rate": 1.0,
@@ -48,7 +49,7 @@
       },
       "by_category": {
         "direct": {
-          "passed": 3,
+          "passed": 4,
           "total": 5
         },
         "paraphrase": {
@@ -56,7 +57,7 @@
           "total": 5
         },
         "multi_clause": {
-          "passed": 2,
+          "passed": 1,
           "total": 2
         },
         "unsupported": {
@@ -886,53 +887,12 @@
         "mode": "extractive",
         "fallback_reason": null,
         "failure_class": null,
-        "abstained": true,
-        "answer": "I could not find sufficient information in the available document to answer this question reliably.",
-        "citations": [],
-        "retrieved_chunks": [],
-        "latency_ms": 0,
-        "usage": {
-          "cloud_calls": 0,
-          "cloud_errors": 0,
-          "embedding_calls": 0,
-          "generation_calls": 0,
-          "input_tokens": null,
-          "output_tokens": null,
-          "thought_tokens": null,
-          "embedding_tokens": null,
-          "estimated_cost_usd": null
-        },
-        "grade": {
-          "banned_phrases": [],
-          "citations_valid": true,
-          "retrieval_hit": false,
-          "answer_correct": false,
-          "citation_correct": false,
-          "passed": false
-        }
-      }
-    },
-    {
-      "id": "license-multi-term-renewal",
-      "category": "multi_clause",
-      "document": "license",
-      "question": "How long is the initial term and how does renewal work?",
-      "expect": "answer",
-      "holdout": true,
-      "extractive": {
-        "mode": "extractive",
-        "fallback_reason": null,
-        "failure_class": null,
         "abstained": false,
-        "answer": "After the initial term, the subscription continues for successive twelve-month periods unless either party gives sixty (60) days notice of non-renewal. The initial term is twenty-four (24) months. Extractive retrieval only: the sentences above are quoted from the selected document and are not an LLM-generated answer.",
+        "answer": "Neither party's total liability shall exceed the fees paid in the twelve (12) months before the claim. Extractive retrieval only: the sentences above are quoted from the selected document and are not an LLM-generated answer.",
         "citations": [
           {
-            "chunk_id": "live-license_c2",
-            "excerpt": "After the initial term, the subscription continues for successive twelve-month periods unless either party gives sixty (60) days notice of non-renewal."
-          },
-          {
-            "chunk_id": "live-license_c2",
-            "excerpt": "The initial term is twenty-four (24) months."
+            "chunk_id": "live-license_c6",
+            "excerpt": "Neither party's total liability shall exceed the fees paid in the twelve (12) months before the claim."
           }
         ],
         "retrieved_chunks": [],
@@ -955,6 +915,49 @@
           "answer_correct": true,
           "citation_correct": true,
           "passed": true,
+          "faithful": true
+        }
+      }
+    },
+    {
+      "id": "license-multi-term-renewal",
+      "category": "multi_clause",
+      "document": "license",
+      "question": "How long is the initial term and how does renewal work?",
+      "expect": "answer",
+      "holdout": true,
+      "extractive": {
+        "mode": "extractive",
+        "fallback_reason": null,
+        "failure_class": null,
+        "abstained": false,
+        "answer": "After the initial term, the subscription continues for successive twelve-month periods unless either party gives sixty (60) days notice of non-renewal. Extractive retrieval only: the sentences above are quoted from the selected document and are not an LLM-generated answer.",
+        "citations": [
+          {
+            "chunk_id": "live-license_c2",
+            "excerpt": "After the initial term, the subscription continues for successive twelve-month periods unless either party gives sixty (60) days notice of non-renewal."
+          }
+        ],
+        "retrieved_chunks": [],
+        "latency_ms": 0,
+        "usage": {
+          "cloud_calls": 0,
+          "cloud_errors": 0,
+          "embedding_calls": 0,
+          "generation_calls": 0,
+          "input_tokens": null,
+          "output_tokens": null,
+          "thought_tokens": null,
+          "embedding_tokens": null,
+          "estimated_cost_usd": null
+        },
+        "grade": {
+          "banned_phrases": [],
+          "citations_valid": true,
+          "retrieval_hit": true,
+          "answer_correct": false,
+          "citation_correct": false,
+          "passed": false,
           "faithful": true
         }
       }
@@ -1014,7 +1017,7 @@
         "fallback_reason": null,
         "failure_class": null,
         "abstained": false,
-        "answer": "The Consultant will invoice monthly at USD 175 per hour, and invoices are payable net fifteen (15) days. Reports and memos prepared by the Consultant become the property of the Client upon full payment. Marigold Research Partners (the Consultant) will provide supply-chain research to Teal Harbor Logistics Inc (the Client). Extractive retrieval only: the sentences above are quoted from the selected document and are not an LLM-generated answer.",
+        "answer": "The Consultant will invoice monthly at USD 175 per hour, and invoices are payable net fifteen (15) days. Reports and memos prepared by the Consultant become the property of the Client upon full payment. Extractive retrieval only: the sentences above are quoted from the selected document and are not an LLM-generated answer.",
         "citations": [
           {
             "chunk_id": "live-consulting_c2",
@@ -1023,10 +1026,6 @@
           {
             "chunk_id": "live-consulting_c4",
             "excerpt": "Reports and memos prepared by the Consultant become the property of the Client upon full payment."
-          },
-          {
-            "chunk_id": "live-consulting_c0",
-            "excerpt": "Marigold Research Partners (the Consultant) will provide supply-chain research to Teal Harbor Logistics Inc (the Client)."
           }
         ],
         "retrieved_chunks": [],

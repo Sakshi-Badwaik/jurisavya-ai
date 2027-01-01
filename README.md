@@ -16,6 +16,10 @@ Open http://127.0.0.1:8000
 
 The first local start creates `data/jurisavya.db` and imports three synthetic contracts when the library is empty. Swagger is at http://127.0.0.1:8000/docs
 
+## Screens
+
+The sidebar has two groups. **Workspace:** Overview, Legal Copilot, Document Library, Contract Intelligence, Risk Intelligence. **AI Intelligence:** AI Analytics, Model Benchmarking, AI Model Studio (local only), Responsible AI. On phones the sidebar becomes a menu. A five-step guide and a sample walkthrough run without any key. `docs/PRODUCT_EXPERIENCE.md` describes each screen, with screenshots in `docs/screenshots/`.
+
 ## What works
 
 - Dashboard counts from the local database
@@ -34,6 +38,9 @@ The first local start creates `data/jurisavya.db` and imports three synthetic co
 - An analytics screen that keeps these apart: offline tests, mocked provider tests, dev and held-out dataset runs, live AI results, connection failures, model-quality failures, automated faithfulness, and human review
 - AI Model Studio (local only): pick Gemini or OpenRouter, use the administrator key or your own key held in browser memory, discover free models, test the connection, then activate or disconnect
 - A hosted demo mode that reads the bundled contracts and refuses uploads
+- Model Benchmarking from saved result files only: historical live, offline extractive, mocked, replay, and human-reviewed results, grouped by dataset so they are never compared across datasets. OpenRouter reads "Not measured — network restricted", never 0%.
+- A benchmark runner preview (dataset, cases, requests, cost when known, limitations). It cannot start a live run; live runs are command-line only, with approval.
+- AI Analytics latency percentiles (p50/p90) per provider, token totals, and estimated, provider-reported, and billed cost kept apart. Billed cost is "Unknown".
 
 ## Modes
 
@@ -51,11 +58,19 @@ Lexical answers are labeled extractive. They are not described as semantic searc
 python -m pytest
 ```
 
-The last run in this workspace: **143 passed**, all with no network:
-- 52 offline deterministic tests, including release checks and evidence-quality tests
+The last run in this workspace: **172 passed**, all with no network:
+- 81 offline deterministic tests, including release checks, evidence quality, benchmarking, UI safety, and retrieval
 - 91 mocked provider tests: Gemini, OpenRouter, Studio, provider comparison, and provider failures
 
 `python -m evaluation.release_checks` runs the suite and the golden set and saves the categorized record that the dashboard shows.
+
+Browser acceptance (needs a local Google Chrome, nothing to install):
+
+```bash
+python scripts/browser_acceptance.py
+```
+
+It starts its own server on a free port with a temporary database, drives headless Chrome through the DevTools Protocol, and checks every screen on desktop and mobile, console and CSP errors, failed requests, overflow, keyboard focus, contrast, and hosted mode. Provider failures are simulated by intercepting the page's own requests. The last run passed 85/85.
 
 The extractive golden set passed 31/31 on the fictional corpus. No live OpenRouter request has been made by the test suite or by the assistant.
 
@@ -87,7 +102,7 @@ A Gemini and OpenRouter comparison on the five core cases ran on 2027-01-01.
 - OpenRouter quality: **Not measured — network restricted**. This machine's network intercepts TLS to `openrouter.ai`, so every request was a connection failure, and connection failures are not scored as model errors.
 
 Phase 5 (offline only, no live calls) added 8 synthetic contracts, split into dev and frozen held-out sets.
-- Dev: 11/13, with risk precision and recall of 100%, up from 7/13 and 38%/33%.
+- Dev: 11/13, with risk precision and recall of 100%, up from 7/13 and 38%/33%. Phase 6 retrieval changes (contract synonyms, no quoted headings, tighter sentence selection), tuned on dev only, took dev to 13/13. The held-out split was not rerun.
 - Held-out, measured once: 11/19 answers, with risk precision and recall of 100%, probably optimistic because the same author wrote the rules.
 - Original set, extractive: answer correctness 35%, up from 24%, and risk precision and recall of 100%.
 - Details are in `docs/EVALUATION.md`.
@@ -124,7 +139,7 @@ To try it locally, open **AI Model Studio** in the sidebar:
 
 ## Repository map
 
-`app.py` is the FastAPI entrypoint. `routes/` exposes the API. `services/` parses, retrieves, and reviews. `database/` has SQLite for local mode and a read-only sample repository for the hosted demo. `sample_documents/` holds the three fictional contracts. `evaluation/` holds the golden set, the live dataset, the held-out contracts, and saved live reports. `docs/` is the product write-up.
+`app.py` is the FastAPI entrypoint. `routes/` exposes the API. `services/` parses, retrieves, and reviews. `database/` has SQLite for local mode and a read-only sample repository for the hosted demo. `sample_documents/` holds the three fictional contracts. `evaluation/` holds the golden set, the live dataset, the held-out contracts, saved reports, and the benchmark catalog (`benchmarks.py`). `scripts/browser_acceptance.py` is the browser check. `docs/` is the product write-up; `docs/RELEASE_CHECKLIST.md` is the pre-commit list.
 
 ## Limits
 

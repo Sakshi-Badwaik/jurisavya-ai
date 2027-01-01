@@ -19,7 +19,9 @@ flowchart LR
 
 ## Frontend and backend
 
-The UI is one Jinja page, a stylesheet, and `static/js/app.js`. It does not use React. The page loads `/api/config` and then calls the document, chat, analysis, and analytics routes. Swagger stays on `/docs`.
+The UI is one Jinja page, a stylesheet, and `static/js/app.js`. It does not use React or any CSS framework; fonts are system fonts. The page loads `/api/config` and then calls the document, chat, analysis, and analytics routes. Swagger stays on `/docs`.
+
+The page is a single-page shell with nine screens in two navigation groups (see `docs/PRODUCT_EXPERIENCE.md`). The Content Security Policy allows only same-origin scripts and styles, so the template has no inline script, inline style, or inline event handler. All document and model text is inserted with `textContent` or DOM nodes; `innerHTML` is not used. Chart bar widths are set through the CSSOM. Browser storage holds two things only: the onboarding-dismissed flag (localStorage) and, in hosted mode, session counters (sessionStorage). Keys, questions, and document text are never stored there.
 
 `app.py` exposes `app` for Uvicorn and for Vercel's FastAPI preset.
 
@@ -36,9 +38,9 @@ The corpus is three short fictional contracts plus whatever the owner uploads lo
 1. Validate the file type, size, and magic bytes.
 2. Extract text with page numbers for PDF and paragraph numbers for DOCX and TXT.
 3. Pack text by section, and window a section only when it passes 400 words, with a 50-word overlap.
-4. For a question, score sentences by stemmed content-word overlap inside that document only.
-5. Quote the matching sentences and build a citation only if the excerpt is in the chunk.
-6. If a long query word never appears in the document, or the best overlap stays under half the query terms, return the abstention sentence.
+4. For a question, score sentences by stemmed content-word overlap inside that document only. Literal words count fully, listed contract synonyms 0.8, and words from the heading above the sentence 0.5. A sentence needs one literal match. Headings themselves are never quoted.
+5. Quote the sentences scoring at least 80% of the best one (up to three), and build a citation only if the excerpt is in the chunk.
+6. If a long query word (and each of its listed synonyms) never appears in the document, or the best score stays under half the query terms, return the abstention sentence.
 7. If cloud AI is enabled, embed the chunks, rank them with NumPy cosine similarity, and ask Gemini to answer from those chunks. Bad citations and provider errors fall back to the lexical quote. The fallback is labeled.
 
 Lexical overlap is not called semantic retrieval. Questions that look like prompt injection are answered by a guardrail before any cloud call.
@@ -180,7 +182,11 @@ Schema changes are added with `ALTER TABLE` migrations on startup, so an existin
 - `evaluation/dashboard.py`: builds `/api/evaluation/summary` from saved files only.
   - Provider rows carry connection failures, quality failures, a quality status, the served model, latency, tokens, cost, and fallback counts.
   - A provider whose every row is a connection failure shows "Not measured — network restricted".
-- `evaluation/replay_recorded.py`: feeds model outputs already saved in a live report back through the current verifier and the original grader. No model call. It shows how a verifier change treats past answers, not how a model would answer today.
+- `evaluation/replay_recorded.py`: feeds model outputs already saved in a live report back through the current verifier and the original grader. No model call. It shows how a verifier change treats past answers, not how a model would answer today. `--save` writes `results/replay_latest.json`.
+- `evaluation/benchmarks.py`: builds `/api/evaluation/benchmarks` (normalized rows from every saved result, typed and grouped by dataset) and `/api/evaluation/benchmark-preview` (a dry-run plan). Saved files only; no network.
+- `scripts/browser_acceptance.py`: drives the locally installed Chrome headless through the DevTools Protocol, standard library only. It starts its own server on a free port with a temporary database, and writes `results/browser_acceptance_latest.json` and `docs/screenshots/`.
+
+`ai_metrics()` also returns a latency distribution (nearest-rank p50 and p90, min, max) per provider and call kind, the provider-reported cost, and the count of successful generations, so cost per successful answer is shown only when it can be measured.
 
 Chunk size stays configurable. On these short contracts, section boundaries matter more than filling a 400-word window, and the golden set is the check that the choice still finds the quoted lines.
 

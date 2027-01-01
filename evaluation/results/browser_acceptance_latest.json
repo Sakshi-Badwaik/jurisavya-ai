@@ -1,0 +1,456 @@
+{
+  "finished_at": "2027-01-01T12:34:39Z",
+  "browser": "Google Chrome (headless, local install) via the DevTools Protocol",
+  "passed": 85,
+  "total": 85,
+  "checks": [
+    {
+      "check": "Overview loads with KPIs",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Navigation has two groups and nine items",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Mode label is consistent",
+      "passed": true,
+      "detail": "Local \u00b7 extractive answers and rule-based review \u00b7 no cloud AI"
+    },
+    {
+      "check": "Onboarding shown on first visit",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Readiness lists Gemini and OpenRouter",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Report links labeled with dataset and date",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Navigation opens overview",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Navigation opens copilot",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Navigation opens library",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Navigation opens contract",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Navigation opens risk",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Navigation opens analytics",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Navigation opens benchmarks",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Navigation opens studio",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Navigation opens responsible",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Text contrast meets WCAG AA on sampled screens",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Onboarding dismissal stores only a flag",
+      "passed": true,
+      "detail": "{\"jurisavya.onboarding.v1\":\"dismissed\"}"
+    },
+    {
+      "check": "Dismissal persists after reload",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Guide reopens onboarding",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Walkthrough step 1 previews the sample",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Walkthrough step 2 fills a question",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Walkthrough advances after the answer",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Answer shows citations",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Citation card expands and collapses",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Answer labeled Extractive answer",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Unsupported question shows Insufficient evidence",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Suggested questions are present",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Drag-and-drop upload processes a synthetic file",
+      "passed": true,
+      "detail": "courier-services.txt processed. Its extracted text is shown on the right."
+    },
+    {
+      "check": "Uploaded document is labeled Uploaded",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Duplicate upload is reported",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Search filters the table",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Sort by name works",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Delete asks for confirmation",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Cancel keeps the document",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Confirmed delete removes the document",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Contract review lists provisions",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Three-state labels are used",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Selecting a provision shows its excerpt",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Risk review renders findings",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Severity filter shows only High",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Conflicts quote both clauses",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "No overall safety score",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Editorial notes are listed separately",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Studio shows three provider cards",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Studio labels Gemini and OpenRouter status",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Key field is masked",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "No request is sent without consent",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Studio test failure shows recovery actions",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Failure card hides raw provider errors",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Chat fallback shows failure and three recovery buttons",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Fallback is labeled, not presented as cloud AI",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Continue in extractive mode updates the mode label",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Extractive choice is sent as X-AI-Mode",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "No API key in browser storage, cookies, or URL",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "No API key in any request URL",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "AI Analytics renders usage and cost",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Benchmarking renders saved results",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "OpenRouter shown as not measured",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "OpenRouter never shown as 0% accuracy",
+      "passed": true,
+      "detail": "[]"
+    },
+    {
+      "check": "Human-reviewed empty state shown",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Provider filter narrows results",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Runner preview shows a plan and approval note",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "No provider endpoint was contacted",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Golden set runs offline",
+      "passed": true,
+      "detail": "Cases passed31 of 31Retrieval hit rate100%Answer correctness100%Citation correct"
+    },
+    {
+      "check": "Responsible AI shows capabilities",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "First Tab focuses the skip link",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Skip link moves focus to main content",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Keyboard Enter on a nav item opens the screen",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Focus ring is visible on buttons",
+      "passed": true,
+      "detail": "ask-button"
+    },
+    {
+      "check": "Mobile menu button is visible",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Sidebar is hidden on mobile until opened",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Mobile menu opens",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Escape closes the mobile menu",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "No horizontal overflow on mobile screens",
+      "passed": true,
+      "detail": "{}"
+    },
+    {
+      "check": "Text contrast meets WCAG AA on review and analytics screens",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Hosted: Mode label says hosted demo",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Hosted: AI Model Studio is hidden",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Hosted: Upload and Configure AI actions are hidden",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Hosted: Upload API is refused",
+      "passed": true,
+      "detail": "403"
+    },
+    {
+      "check": "Hosted: Delete API is refused",
+      "passed": true,
+      "detail": "403"
+    },
+    {
+      "check": "Hosted: Index API is refused",
+      "passed": true,
+      "detail": "403"
+    },
+    {
+      "check": "Hosted: Questions get extractive answers",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Hosted: Library explains hosted limits",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "No JavaScript console errors or CSP violations",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "No broken links, assets, or failed requests",
+      "passed": true,
+      "detail": ""
+    }
+  ],
+  "screenshots": {
+    "overview_desktop": "docs/screenshots/overview-desktop.png",
+    "copilot_desktop": "docs/screenshots/copilot-desktop.png",
+    "library_desktop": "docs/screenshots/library-desktop.png",
+    "contract_desktop": "docs/screenshots/contract-desktop.png",
+    "risk_desktop": "docs/screenshots/risk-desktop.png",
+    "studio_desktop": "docs/screenshots/studio-desktop.png",
+    "failure_recovery": "docs/screenshots/copilot-failure-recovery.png",
+    "analytics_desktop": "docs/screenshots/analytics-desktop.png",
+    "benchmarks_desktop": "docs/screenshots/benchmarks-desktop.png",
+    "responsible_desktop": "docs/screenshots/responsible-desktop.png",
+    "overview_mobile": "docs/screenshots/overview-mobile.png",
+    "nav_mobile": "docs/screenshots/navigation-mobile.png",
+    "copilot_mobile": "docs/screenshots/copilot-mobile.png",
+    "contract_mobile": "docs/screenshots/contract-mobile.png",
+    "benchmarks_mobile": "docs/screenshots/benchmarks-mobile.png",
+    "hosted_library": "docs/screenshots/hosted-library.png"
+  },
+  "console_errors": [],
+  "failed_requests": [
+    "[hosted] 403 DELETE http://127.0.0.1:57800/api/documents/sample-mutual-nda (from anonymous)",
+    "[hosted] 403 POST http://127.0.0.1:57800/api/documents/sample-mutual-nda/index (from anonymous)"
+  ]
+}

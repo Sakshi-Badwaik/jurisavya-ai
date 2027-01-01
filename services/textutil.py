@@ -90,6 +90,80 @@ def is_heading(text: str) -> bool:
     return bool(HEADING_PATTERN.match(text.strip()))
 
 
+# Labelled or numbered titles ("Part C: Campaign materials", "3. Title and care") and short bare titles
+# ("Rent"). "Contract title: Employment Agreement" is a field line, not a heading, and stays quotable.
+LABELLED_HEADING = re.compile(
+    r"^(?:section|part|clause|article|schedule|annex|exhibit)\s+[\w.]+\s*[:.\-–]?\s*[^.;!?]{0,70}$", re.IGNORECASE
+)
+NUMBERED_HEADING = re.compile(r"^\d+(?:\.\d+)*[.)]?\s+[A-Z][^.;:!?\d]{0,70}$")
+
+
+def looks_like_heading(text: str) -> bool:
+    """A title line that should rank below the substantive sentences under it."""
+    line = text.strip()
+    if not line or line.endswith((".", ";", "?", "!", ")")):
+        return is_heading(line)
+    if is_heading(line) or LABELLED_HEADING.match(line) or NUMBERED_HEADING.match(line):
+        return True
+    return ":" not in line and not re.search(r"\d", line) and len(line.split()) <= 4
+
+
+# One-way expansions from everyday question words to the wording contracts use. A synonym match earns
+# less credit than the literal word, and a sentence still needs one literal match to be quoted.
+QUESTION_SYNONYMS_RAW = {
+    "warning": ["notice", "notify", "notification", "writing"],
+    "warn": ["notice", "notify", "notification", "writing"],
+    "tell": ["notice", "notify", "inform"],
+    "inform": ["notice", "notify"],
+    "report": ["notify", "notice", "inform"],
+    "notify": ["report", "notice", "inform"],
+    "roll": ["renew", "renewal", "renews", "extend", "extension"],
+    "rollover": ["renew", "renewal", "renews", "extend", "extension"],
+    "stop": ["terminate", "termination", "end", "cancel", "object", "expire"],
+    "quit": ["terminate", "termination", "resign", "end", "notice"],
+    "exit": ["terminate", "termination", "end"],
+    "cancel": ["terminate", "termination", "end"],
+    "end": ["terminate", "termination", "expire", "expiry"],
+    "leave": ["terminate", "termination", "resign"],
+    "fire": ["terminate", "termination", "dismiss"],
+    "country": ["law", "laws", "govern", "governing", "jurisdiction"],
+    "jurisdiction": ["law", "laws", "govern", "governing"],
+    "law": ["govern", "governing"],
+    "laws": ["govern", "governing"],
+    "deal": ["agreement", "contract", "addendum", "lease", "engagement"],
+    "contract": ["agreement", "addendum", "lease"],
+    "cost": ["fee", "fees", "price", "rent", "retainer", "pay"],
+    "price": ["fee", "fees", "rent", "retainer", "pay"],
+    "charge": ["fee", "fees", "rent", "retainer", "pay"],
+    "money": ["fee", "fees", "pay", "rent", "retainer", "salary"],
+    "salary": ["pay", "compensation", "wage"],
+    "cap": ["limit", "limited", "aggregate", "liability"],
+    "maximum": ["limit", "limited", "cap", "aggregate"],
+    "ceiling": ["limit", "limited", "cap", "aggregate"],
+    "secret": ["confidential", "confidentiality", "disclose", "reveal"],
+    "private": ["confidential", "confidentiality", "disclose", "reveal"],
+    "share": ["disclose", "reveal", "confidential"],
+    "own": ["belong", "owns", "ownership", "rights", "title", "property"],
+    "owns": ["belong", "own", "ownership", "rights", "title", "property"],
+    "ownership": ["belong", "own", "owns", "rights", "title"],
+    "last": ["term", "runs", "month", "months", "year", "years"],
+    "duration": ["term", "runs", "month", "months", "year", "years"],
+    "start": ["effective", "commence", "commences", "begin"],
+    "begin": ["effective", "commence", "commences", "start"],
+    "damage": ["liability", "losses", "loss"],
+    "damages": ["liability", "losses", "loss"],
+    "staff": ["employee", "personnel"],
+    "worker": ["employee", "personnel"],
+}
+QUESTION_SYNONYMS = {
+    stem(word): {stem(item) for item in items} - {stem(word)} for word, items in QUESTION_SYNONYMS_RAW.items()
+}
+
+
+def synonyms(token: str) -> set[str]:
+    return QUESTION_SYNONYMS.get(token, set())
+
+
 def normalize_space(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 

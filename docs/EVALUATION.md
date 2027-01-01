@@ -207,6 +207,38 @@ Every provider failure now has a kind and a class:
 
 Evaluation rows record the kind and class. Summaries count connection failures separately and leave them out of quality rates. Older result files are classified from their fixed error messages.
 
+## Phase 6 retrieval changes, measured offline on 2027-01-01
+
+No live API call was made. The changes touch the extractive (lexical) answer path only and were tuned on the dev split only:
+- **Contract synonyms:** a small one-way table maps everyday question words to contract wording, such as "warning" to "notice", "rolling over" to "renew", "stop" to "terminate" or "object", "country" to "law" or "governing", and "report" to "notify". A synonym earns 0.8 of a literal match, and a sentence needs at least one literal match to be quoted.
+- **Unknown-term abstention:** a specific question word (six letters or more) that never appears in the document still forces an abstention unless one of its listed synonyms appears. "Arbitrator", "deposit", and "servers" still abstain.
+- **Headings rank below evidence:** labelled or numbered titles ("Part C: Campaign materials", "3. Title and care") and short bare titles ("Rent") are never quoted. Their words add half credit to the sentences beneath them. Field lines such as "Contract title: …" stay quotable.
+- **Sentence selection:** only sentences scoring at least 80% of the best sentence are quoted, so weak third sentences are no longer appended.
+- The cloud "lexical RAG" chunk ranking uses the same synonym credit.
+
+| Run | Passed | Retrieval | Answer | Citation | Abstention | Risk precision / recall |
+| --- | --- | --- | --- | --- | --- | --- |
+| Dev, Phase 5 | 11/13 | 78% (7/9) | 78% (7/9) | 78% (7/9) | 4/4 | 100% / 100% |
+| Dev, Phase 6 | 13/13 | 100% (9/9) | 100% (9/9) | 100% (9/9) | 4/4 | 100% / 100% |
+| Original 25-question set, extractive, Phase 5 | 14/25 | 47% (8/17) | 35% (6/17) | 35% (6/17) | 8/8 | 100% / 100% |
+| Original 25-question set, extractive, Phase 6 | 14/25 | 53% (9/17) | 35% (6/17) | 35% (6/17) | 8/8 | 100% / 100% |
+| Golden set | 31/31 | | | | | |
+| Replay of recorded live outputs | 17/17 | | | | | |
+
+The dev gain is the two paraphrase cases. Answers also got shorter: the breach-notice conflict still quotes both clauses but no longer appends an unrelated indemnity sentence, and headings such as "Rent" are no longer quoted. On the original set no pass or fail changed; one more question retrieved a gold sentence.
+
+**The held-out split was not rerun.** It was measured once in Phase 5. The Phase 5 failure notes above quote held-out paraphrases ("stop the yearly rollover", "heads-up ... to walk away"), and some dev-derived synonyms ("stop", "rollover") overlap with them. A re-measurement would therefore be optimistic. The next independent estimate needs a fresh held-out set written by someone other than the rule author, with its provenance recorded.
+
+Files: `results/offline_phase5_dataset_dev_2027-01-01T123057Z.json` and `results/offline_live_dataset_all_2027-01-01T123058Z.json`.
+
+## Benchmarking screen
+
+`evaluation/benchmarks.py` builds the Model Benchmarking screen from saved files. It makes no network call. Each row records provider, requested and actual model, date, dataset and version, split, size, mode, cases passed, the quality metrics, latency, tokens, cost (estimated, reported, billed), fallbacks, connection failures, and quality failures. Rows are typed as historical live, offline extractive, mocked provider tests, replay, or human-reviewed (none recorded) and grouped by dataset, split, and size, so scores are never compared across datasets. Historical files did not record a dataset hash; their rows show the current file's hash and say so. New runs record `dataset_sha256`.
+
+OpenRouter rows with only connection failures read "Not measured — network restricted" with every quality metric empty, never 0%.
+
+The runner preview (`/api/evaluation/benchmark-preview`) plans a comparison on the same frozen dataset and shared retrieval for every provider. It returns the case count, requests, cost when prices are configured, limitations, and the dry-run and live commands. It cannot start a run. `evaluation.provider_comparison` accepts `--dataset`, `--split`, `--subset`, and refuses a held-out split without `--confirm-heldout`.
+
 ## How the metrics are computed
 
 - **Retrieval hit:** at least one gold sentence appears in a retrieved chunk (live) or a quoted sentence (extractive).
@@ -221,6 +253,7 @@ Evaluation rows record the kind and class. Summaries count connection failures s
 - The datasets are small, synthetic, and written by the same author as the rules and prompts.
 - The Phase 3 held-out contracts informed the Phase 4B absence wording, so they are now development data. The Phase 5 held-out split was written by the same author as the rules.
 - No live model has been evaluated on the Phase 5 dataset. Only the extractive and rule paths were measured.
+- The Phase 5 held-out split is no longer a clean estimate for the lexical path after the Phase 6 synonym changes (see above).
 - No result has been reviewed by a human; the dashboard says "none recorded".
 - Five cases per provider is a smoke comparison, not a ranking. `openrouter/free` may route each request to a different model.
 - Faithfulness has not been rated by a human lawyer.

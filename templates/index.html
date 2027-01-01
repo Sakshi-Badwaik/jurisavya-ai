@@ -3,217 +3,443 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{{ app_name }}</title>
+  <title>{{ app_name }} · {{ tagline }}</title>
   <link rel="icon" href="/static/images/mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/static/css/app.css">
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
   <div class="shell">
-    <aside class="sidebar">
+    <aside class="sidebar" id="sidebar" aria-label="Main navigation">
       <div class="brand">
-        <img src="/static/images/mark.svg" alt="">
+        <img src="/static/images/mark.svg" alt="" width="40" height="40">
         <div>
           <h1>{{ app_name }}</h1>
           <p>{{ tagline }}</p>
         </div>
       </div>
       <nav class="nav" aria-label="Primary">
-        <button type="button" data-screen="dashboard" aria-current="page">Dashboard</button>
-        <button type="button" data-screen="copilot">Legal Copilot</button>
-        <button type="button" data-screen="library">Document Library</button>
-        <button type="button" data-screen="contract">Contract Intelligence</button>
-        <button type="button" data-screen="risk">Risk Assessment</button>
-        <button type="button" data-screen="analytics">Analytics and Evaluation</button>
-        <button type="button" data-screen="studio" id="studio-nav" class="hidden">AI Model Studio</button>
+        <p class="nav-group" id="nav-workspace">Workspace</p>
+        <ul aria-labelledby="nav-workspace">
+          <li><button type="button" class="nav-item" data-screen="overview">Overview</button></li>
+          <li><button type="button" class="nav-item" data-screen="copilot">Legal Copilot</button></li>
+          <li><button type="button" class="nav-item" data-screen="library">Document Library</button></li>
+          <li><button type="button" class="nav-item" data-screen="contract">Contract Intelligence</button></li>
+          <li><button type="button" class="nav-item" data-screen="risk">Risk Intelligence</button></li>
+        </ul>
+        <p class="nav-group" id="nav-ai">AI Intelligence</p>
+        <ul aria-labelledby="nav-ai">
+          <li><button type="button" class="nav-item" data-screen="analytics">AI Analytics</button></li>
+          <li><button type="button" class="nav-item" data-screen="benchmarks">Model Benchmarking</button></li>
+          <li class="hidden" id="studio-nav"><button type="button" class="nav-item" data-screen="studio">AI Model Studio</button></li>
+          <li><button type="button" class="nav-item" data-screen="responsible">Responsible AI</button></li>
+        </ul>
       </nav>
-      <p class="sidebar-note">Evidence-backed review for fictional demonstration contracts. Findings are review priorities, not legal conclusions.</p>
+      <p class="sidebar-note">Synthetic contracts only. Findings are review priorities, not legal conclusions.</p>
     </aside>
+    <div class="scrim hidden" id="scrim"></div>
+
     <div class="workspace">
       <header class="topbar">
-        <div>
-          <p class="eyebrow">Legal document intelligence</p>
-          <h2 id="screen-title">Dashboard</h2>
+        <button type="button" class="icon-button menu-toggle" id="menu-toggle" aria-controls="sidebar" aria-expanded="false">
+          <span class="menu-bars" aria-hidden="true"></span><span class="sr-only">Open navigation</span>
+        </button>
+        <div class="topbar-title">
+          <p class="eyebrow" id="screen-group">Workspace</p>
+          <h2 id="screen-title" tabindex="-1">Overview</h2>
         </div>
-        <div class="actions">
+        <div class="topbar-actions">
           <span class="mode-pill" id="mode-pill">Loading mode</span>
-          <button type="button" class="ghost hidden" id="reset-demo">Reset demo</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="guide-button">Guide</button>
+          <button type="button" class="btn btn-ghost btn-sm hidden" id="reset-demo">Reset demo</button>
         </div>
       </header>
-      <p class="disclaimer">{{ disclaimer }}</p>
-      <main id="main">
-        <p class="loading" id="status" role="status">Loading workspace.</p>
+      <p class="disclaimer" role="note">{{ disclaimer }}</p>
+      <div class="walkthrough hidden" id="walkthrough" role="region" aria-label="Sample walkthrough" aria-live="polite"></div>
 
-        <section class="screen" id="dashboard" aria-labelledby="screen-title">
-          <p class="lead" id="dashboard-note"></p>
-          <div class="kpis" id="kpi-grid"></div>
-          <div class="actions">
-            <button type="button" class="primary" data-screen="library">Open library</button>
-            <button type="button" class="secondary" data-screen="copilot">Ask a question</button>
-            <button type="button" class="secondary" data-screen="risk">Review risks</button>
+      <main id="main" tabindex="-1">
+        <div class="status" id="status" role="status" aria-live="polite">Loading workspace.</div>
+
+        <!-- Overview -->
+        <section class="screen" id="overview" data-title="Overview" data-group="Workspace">
+          <div class="hero">
+            <div>
+              <p class="eyebrow eyebrow-gold">Welcome to {{ app_name }}</p>
+              <h3 class="hero-title">Evidence-backed review of synthetic contracts</h3>
+              <p class="hero-text">Choose a contract, ask questions, extract key provisions, and see potential risks. Every finding quotes the document or says that nothing was found. It works without an API key. Cloud AI is optional and labeled wherever it is used.</p>
+              <p class="hero-mode">Current mode: <strong id="overview-mode">Loading</strong></p>
+            </div>
           </div>
-          <div class="panel">
-            <h3>Recent activity</h3>
-            <div id="activity"></div>
+
+          <div class="card onboarding hidden" id="onboarding" aria-labelledby="onboarding-title">
+            <div class="card-head">
+              <h3 id="onboarding-title">Getting started</h3>
+              <button type="button" class="btn btn-ghost btn-sm" id="onboarding-dismiss">Dismiss</button>
+            </div>
+            <ol class="steps">
+              <li><strong>Choose a synthetic contract.</strong> Three fictional samples are ready. You can also upload your own synthetic file.</li>
+              <li><strong>Review the contract or ask a question.</strong> Use Contract Intelligence, Risk Intelligence, or Legal Copilot.</li>
+              <li><strong>Inspect evidence and citations.</strong> Each answer and finding links to the exact quoted text.</li>
+              <li><strong>Connect an optional AI provider.</strong> Extractive mode needs no key. Gemini or OpenRouter can be tried in AI Model Studio.</li>
+              <li><strong>Understand the limits.</strong> Results are review aids. A qualified person must review them.</li>
+            </ol>
+            <div class="row">
+              <button type="button" class="btn btn-primary" id="walkthrough-start">Start the sample walkthrough</button>
+              <span class="muted small">No credentials needed. Uses the bundled Vendor Services sample.</span>
+            </div>
+          </div>
+
+          <h3 class="section-title">Quick actions</h3>
+          <div class="quick-actions">
+            <button type="button" class="action-card" data-action="upload" data-local-only><strong>Upload synthetic document</strong><span>PDF, DOCX, or TXT. Fictional content only.</span></button>
+            <button type="button" class="action-card" data-action="samples"><strong>Explore sample contracts</strong><span>Three bundled fictional agreements.</span></button>
+            <button type="button" class="action-card" data-action="ask"><strong>Ask Legal Copilot</strong><span>Answers quote the selected document.</span></button>
+            <button type="button" class="action-card" data-action="review"><strong>Review contract</strong><span>Key provisions with supporting excerpts.</span></button>
+            <button type="button" class="action-card" data-action="configure" data-studio-only><strong>Configure AI</strong><span>Optional Gemini or OpenRouter, with consent.</span></button>
+          </div>
+
+          <h3 class="section-title">Workspace activity</h3>
+          <div class="kpis" id="kpi-grid"></div>
+          <p class="muted small" id="dashboard-note"></p>
+
+          <div class="grid-2">
+            <div class="card">
+              <h3>Recent documents</h3>
+              <div id="recent-documents"></div>
+            </div>
+            <div class="card">
+              <h3>Recent activity</h3>
+              <div id="activity"></div>
+            </div>
+          </div>
+          <div class="grid-2">
+            <div class="card">
+              <h3>AI provider readiness</h3>
+              <div id="readiness"></div>
+            </div>
+            <div class="card">
+              <h3>Evaluation reports</h3>
+              <p class="muted small">Saved results, labeled with dataset, date, and evaluation mode. Opening them never calls a model.</p>
+              <div id="report-links"></div>
+            </div>
           </div>
         </section>
 
-        <section class="screen" id="copilot">
-          <p class="lead" id="copilot-lead">Answers quote the selected document. This default mode is extractive retrieval, not an LLM summary. The copilot will not mix text from another contract.</p>
-          <div class="split">
-            <div class="stack">
-              <label>Document
-                <select class="document-select" id="copilot-document"></select>
-              </label>
-              <div>
-                <p class="muted">Suggested questions</p>
-                <div class="chips" id="suggestions"></div>
+        <!-- Legal Copilot -->
+        <section class="screen" id="copilot" data-title="Legal Copilot" data-group="Workspace">
+          <div class="copilot-grid">
+            <aside class="card side-panel">
+              <label class="field-label" for="copilot-document">Document</label>
+              <select class="document-select" id="copilot-document"></select>
+              <p class="muted small" id="copilot-doc-meta"></p>
+              <h4>Suggested questions</h4>
+              <div class="chips" id="suggestions"></div>
+              <details class="legend">
+                <summary>How answers are produced</summary>
+                <dl>
+                  <dt><span class="tag tag-semantic">Semantic RAG</span></dt><dd>Gemini embeddings pick the passages, then a cloud model writes an answer that must quote them.</dd>
+                  <dt><span class="tag tag-lexical">Lexical RAG + cloud generation</span></dt><dd>Shared-word ranking picks the passages, then a cloud model writes an answer that must quote them.</dd>
+                  <dt><span class="tag tag-extractive">Extractive answer</span></dt><dd>Matching sentences are quoted directly. No model writes text.</dd>
+                  <dt><span class="tag tag-insufficient">Insufficient evidence</span></dt><dd>The document does not support an answer, so none is forced.</dd>
+                  <dt><span class="tag tag-fallback">Extractive fallback</span></dt><dd>The cloud model failed or its answer did not pass verification, so quotes are shown instead.</dd>
+                </dl>
+              </details>
+            </aside>
+            <div class="card chat-panel">
+              <div class="card-head">
+                <div>
+                  <h3>Conversation</h3>
+                  <p class="muted small" id="copilot-route"></p>
+                </div>
+                <button type="button" class="btn btn-ghost btn-sm" id="clear-chat">Clear conversation</button>
               </div>
-            </div>
-            <div class="stack">
               <div class="chat-log" id="chat-log" aria-live="polite"></div>
-              <form id="chat-form" class="stack">
-                <label>Question
-                  <textarea id="question" name="question" required maxlength="4000" placeholder="Ask about parties, dates, payment, or termination."></textarea>
-                </label>
-                <div class="actions">
-                  <button class="primary" type="submit">Ask</button>
-                  <button class="ghost" type="button" id="copy-answer">Copy latest answer</button>
+              <form id="chat-form" class="composer">
+                <label class="sr-only" for="question">Question about the selected document</label>
+                <textarea id="question" name="question" required maxlength="4000" rows="3" placeholder="Ask about parties, dates, payment, termination, or liability."></textarea>
+                <div class="composer-bar">
+                  <span class="muted small">Press Ctrl+Enter or ⌘+Enter to send.</span>
+                  <button class="btn btn-primary" type="submit" id="ask-button">Ask</button>
                 </div>
               </form>
             </div>
           </div>
         </section>
 
-        <section class="screen" id="library">
-          <p class="lead">PDF, DOCX, and TXT files up to 4 MB. Original files are not kept. The library stores extracted text, a content hash, and source locations.</p>
-          <form id="upload-form" class="panel stack" data-local-only>
-            <label>Upload a fictional contract
-              <input id="file" name="file" type="file" accept=".pdf,.docx,.txt,application/pdf,text/plain" required>
-            </label>
-            <button class="primary" type="submit">Process document</button>
-          </form>
-          <p class="panel hidden" id="hosted-library-note">Uploads and deletion are turned off in the hosted demo. These three contracts are bundled with the app.</p>
-          <div class="panel">
-            <table>
-              <thead>
-                <tr><th>Document</th><th>Status</th><th>Added</th><th></th></tr>
-              </thead>
-              <tbody id="document-rows"></tbody>
-            </table>
-          </div>
-          <div class="panel" id="index-panel"></div>
-          <article class="panel" id="preview">
-            <h3>Preview</h3>
-            <p class="empty">Select a document to read the extracted text.</p>
-          </article>
-        </section>
-
-        <section class="screen" id="contract">
-          <p class="lead">Each field is either a quoted line or marked not found. Nothing is filled in from general knowledge.</p>
-          <div class="actions">
-            <label>Document
-              <select class="document-select" id="contract-document"></select>
-            </label>
-            <button type="button" class="primary" id="analyze-button">Extract clauses</button>
-          </div>
-          <div id="contract-results" class="stack"></div>
-        </section>
-
-        <section class="screen" id="risk">
-          <p class="lead">Severity is a review priority. A high mark does not mean a clause is unlawful, and a missing clause is not treated as a legal violation.</p>
-          <div class="actions">
-            <label>Document
-              <select class="document-select" id="risk-document"></select>
-            </label>
-            <button type="button" class="primary" id="risk-button">Assess potential risks</button>
-          </div>
-          <div id="rubric" class="rubric"></div>
-          <div id="risk-results" class="stack"></div>
-        </section>
-
-        <section class="screen" id="analytics">
-          <p class="lead" id="analytics-note"></p>
-          <div id="analytics-body" class="stack"></div>
-          <div class="panel">
-            <h3>AI observability</h3>
-            <p class="muted">Logged per cloud call: model, operation, latency, reported tokens, errors, and fallbacks. Prompts, questions, document text, and keys are not logged.</p>
-            <div id="observability-body" class="stack"></div>
-          </div>
-          <div class="panel">
-            <h3>Offline tests</h3>
-            <p class="muted">Saved by <code>python -m evaluation.release_checks</code>. Deterministic tests use no network. Mocked provider tests replace HTTP with fixed responses; they check error handling, not model quality.</p>
-            <div id="tests-body" class="stack"></div>
-          </div>
-          <div class="panel">
-            <h3>Offline evaluation datasets</h3>
-            <p class="muted">Extractive answers and rule-based risks on fictional contracts. The dev split was used to tune rules. The held-out split is frozen and measured once.</p>
-            <div id="datasets-body" class="stack"></div>
-          </div>
-          <div class="panel">
-            <h3>Live AI evaluation</h3>
-            <p class="muted">Opt-in only. Run <code>python -m evaluation.live_evaluation --live</code> locally. Refreshing this page never starts a run.</p>
-            <div id="live-evaluation-body" class="stack"></div>
-          </div>
-          <div class="panel">
-            <h3>Provider comparison</h3>
-            <p class="muted">Connection failures and model-quality failures are counted separately. A provider that could not be reached has no quality score.</p>
-            <div id="comparison-body" class="stack"></div>
-          </div>
-          <div class="panel">
-            <h3>Automated checks and human review</h3>
-            <div id="review-body" class="stack"></div>
-          </div>
-          <div class="panel">
-            <h3>Deterministic evaluation</h3>
-            <p class="muted">Scores are computed on this request from the bundled fictional documents. They are not a live LLM benchmark.</p>
-            <div id="evaluation-body"></div>
-          </div>
-        </section>
-
-        <section class="screen" id="studio">
-          <p class="lead">Choose which cloud model answers questions and reviews contracts in this browser tab. Nothing is sent until you tick consent and press a button. Without an active session, the administrator's .env configuration applies.</p>
-          <div class="panel stack" id="studio-active"></div>
-          <form id="studio-form" class="panel stack studio-form" autocomplete="off">
-            <label>Provider
-              <select id="studio-provider">
-                <option value="gemini">Google Gemini</option>
-                <option value="openrouter">OpenRouter</option>
-              </select>
-            </label>
-            <fieldset>
-              <legend>API key</legend>
-              <label class="check"><input type="radio" name="studio-key-source" value="user" id="studio-key-user" checked> Use my own key for this tab</label>
-              <label class="check"><input type="radio" name="studio-key-source" value="admin" id="studio-key-admin"> <span id="studio-admin-label">Use the administrator key from .env</span></label>
-              <label>Your key
-                <input id="studio-key" type="password" autocomplete="off" spellcheck="false" autocapitalize="off" maxlength="512" placeholder="Kept in this tab's memory only">
+        <!-- Document Library -->
+        <section class="screen" id="library" data-title="Document Library" data-group="Workspace">
+          <div class="library-top">
+            <form id="upload-form" class="card" data-local-only>
+              <input id="file" name="file" type="file" class="sr-only" accept=".pdf,.docx,.txt,application/pdf,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
+              <label for="file" class="dropzone" id="dropzone">
+                <strong>Drop a synthetic contract here, or choose a file</strong>
+                <span class="muted small">PDF, DOCX, or TXT · up to <span id="max-upload">4</span> MB · fictional documents only. Scanned PDFs are not supported.</span>
               </label>
-            </fieldset>
-            <label>Model
-              <select id="studio-model"></select>
-            </label>
-            <label>Retrieval
-              <select id="studio-retrieval">
-                <option value="semantic">Gemini semantic retrieval (embeddings)</option>
-                <option value="lexical">Local lexical retrieval (no embeddings)</option>
-              </select>
-            </label>
-            <label class="check"><input type="checkbox" id="studio-lexical-fallback"> If semantic retrieval fails, allow local lexical retrieval instead</label>
-            <p class="muted" id="studio-consent-text"></p>
-            <label class="check"><input type="checkbox" id="studio-consent"> I consent to sending synthetic text to the selected provider for requests from this tab.</label>
-            <div class="actions">
-              <button type="button" class="secondary" id="studio-discover">Discover free models</button>
-              <button type="button" class="secondary" id="studio-test">Test connection</button>
-              <button type="button" class="primary" id="studio-activate" disabled>Activate</button>
-              <button type="button" class="ghost" id="studio-disconnect">Disconnect</button>
+              <p class="small" id="upload-status" role="status"></p>
+            </form>
+            <div class="card notice hidden" id="hosted-library-note">The hosted demo turns off uploads, deletion, and indexing. The three bundled contracts are available to read, question, and review.</div>
+            <div class="card" id="index-panel"></div>
+          </div>
+          <div class="library-grid">
+            <div class="card">
+              <div class="toolbar">
+                <label class="grow">
+                  <span class="field-label">Search</span>
+                  <input type="search" id="doc-search" placeholder="Search by file name">
+                </label>
+                <label>
+                  <span class="field-label">Show</span>
+                  <select id="doc-filter">
+                    <option value="all">All documents</option>
+                    <option value="sample">Bundled samples</option>
+                    <option value="uploaded">Uploaded</option>
+                  </select>
+                </label>
+                <label>
+                  <span class="field-label">Sort</span>
+                  <select id="doc-sort">
+                    <option value="newest">Newest first</option>
+                    <option value="oldest">Oldest first</option>
+                    <option value="name">Name A–Z</option>
+                    <option value="size">Largest first</option>
+                  </select>
+                </label>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <caption class="sr-only">Documents in the library</caption>
+                  <thead>
+                    <tr><th scope="col">Document</th><th scope="col">Source</th><th scope="col">Status</th><th scope="col">Index</th><th scope="col">Added</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
+                  </thead>
+                  <tbody id="document-rows"></tbody>
+                </table>
+              </div>
             </div>
-            <p class="muted" id="studio-key-policy"></p>
-          </form>
-          <div class="panel stack" id="studio-results"></div>
+            <article class="card preview" id="preview" aria-live="polite">
+              <h3>Preview</h3>
+              <p class="empty">Select a document to read its extracted text.</p>
+            </article>
+          </div>
+        </section>
+
+        <!-- Contract Intelligence -->
+        <section class="screen" id="contract" data-title="Contract Intelligence" data-group="Workspace">
+          <div class="card toolbar-card">
+            <div class="toolbar">
+              <label class="grow">
+                <span class="field-label">Document</span>
+                <select class="document-select" id="contract-document"></select>
+              </label>
+              <button type="button" class="btn btn-primary" id="analyze-button">Review contract</button>
+            </div>
+            <p class="muted small">Each provision is quoted from the document or marked not detected. Keyword detection does not prove a contract is complete.</p>
+          </div>
+          <div id="contract-results">
+            <p class="empty">Choose a document and press Review contract.</p>
+          </div>
+        </section>
+
+        <!-- Risk Intelligence -->
+        <section class="screen" id="risk" data-title="Risk Intelligence" data-group="Workspace">
+          <div class="card toolbar-card">
+            <div class="toolbar">
+              <label class="grow">
+                <span class="field-label">Document</span>
+                <select class="document-select" id="risk-document"></select>
+              </label>
+              <button type="button" class="btn btn-primary" id="risk-button">Assess potential risks</button>
+            </div>
+            <p class="muted small">Severity is a review priority, not a legal verdict. There is no overall safety score.</p>
+          </div>
+          <div id="risk-results">
+            <p class="empty">Choose a document and press Assess potential risks.</p>
+          </div>
+        </section>
+
+        <!-- AI Analytics -->
+        <section class="screen" id="analytics" data-title="AI Analytics" data-group="AI Intelligence">
+          <p class="lead">Operational usage from this workspace: requests, latency, tokens, and cost. Answer quality is measured separately on Model Benchmarking.</p>
+          <div id="analytics-body" class="stack"></div>
+        </section>
+
+        <!-- Model Benchmarking -->
+        <section class="screen" id="benchmarks" data-title="Model Benchmarking" data-group="AI Intelligence">
+          <p class="lead">Saved evaluation results, grouped by dataset. Scores are comparable only within a group. Opening this screen never calls a model.</p>
+          <div class="card">
+            <div class="toolbar">
+              <label><span class="field-label">Dataset</span><select id="bench-dataset"></select></label>
+              <label><span class="field-label">Provider</span><select id="bench-provider"></select></label>
+              <label><span class="field-label">Model</span><select id="bench-model"></select></label>
+              <label><span class="field-label">Evaluation type</span><select id="bench-type"></select></label>
+            </div>
+            <div class="type-summary" id="bench-types"></div>
+          </div>
+          <div id="benchmark-body" class="stack"></div>
+          <div class="card" id="runner">
+            <h3>Benchmark runner preview</h3>
+            <p class="muted small">Plans a provider comparison on a fixed dataset with the same retrieval for every provider. The browser cannot start a live run. It needs your explicit approval and is started from the command line.</p>
+            <form id="runner-form" class="toolbar">
+              <label><span class="field-label">Dataset</span>
+                <select id="runner-dataset">
+                  <option value="live_dataset.json">Original live dataset</option>
+                  <option value="phase5_dataset.json">Phase 5 dataset</option>
+                </select>
+              </label>
+              <label><span class="field-label">Split</span>
+                <select id="runner-split">
+                  <option value="all">All</option>
+                  <option value="dev">Dev</option>
+                  <option value="heldout">Held-out (frozen)</option>
+                </select>
+              </label>
+              <label><span class="field-label">Cases</span>
+                <select id="runner-subset">
+                  <option value="core">Core cases</option>
+                  <option value="full">All cases</option>
+                </select>
+              </label>
+              <label><span class="field-label">Retrieval</span>
+                <select id="runner-retrieval">
+                  <option value="semantic">Gemini semantic</option>
+                  <option value="lexical">Local lexical</option>
+                </select>
+              </label>
+              <fieldset class="inline-checks">
+                <legend class="field-label">Providers</legend>
+                <label class="check"><input type="checkbox" name="runner-provider" value="gemini" checked> Gemini</label>
+                <label class="check"><input type="checkbox" name="runner-provider" value="openrouter"> OpenRouter</label>
+              </fieldset>
+              <button type="submit" class="btn btn-secondary">Preview plan</button>
+            </form>
+            <div id="runner-result" aria-live="polite"></div>
+          </div>
+          <div class="card">
+            <h3>Golden set (deterministic)</h3>
+            <p class="muted small">Runs the 31 golden questions on the bundled samples locally. No model or network call.</p>
+            <button type="button" class="btn btn-secondary" id="golden-button">Run golden set now</button>
+            <div id="evaluation-body" class="stack"></div>
+          </div>
+        </section>
+
+        <!-- AI Model Studio -->
+        <section class="screen" id="studio" data-title="AI Model Studio" data-group="AI Intelligence">
+          <p class="lead">Choose which cloud model answers questions and reviews contracts in this browser tab. Nothing is sent until you tick consent and press a button. Without a Studio session, the administrator's .env settings apply.</p>
+          <div class="provider-grid" id="provider-status"></div>
+          <div class="studio-grid">
+            <form id="studio-form" class="card stack studio-form" autocomplete="off">
+              <h3>Configure a session</h3>
+              <label><span class="field-label">1. Provider</span>
+                <select id="studio-provider">
+                  <option value="gemini">Google Gemini</option>
+                  <option value="openrouter">OpenRouter</option>
+                </select>
+              </label>
+              <fieldset>
+                <legend class="field-label">2. API key</legend>
+                <label class="check"><input type="radio" name="studio-key-source" value="user" id="studio-key-user" checked> Use my own key for this tab</label>
+                <label class="check"><input type="radio" name="studio-key-source" value="admin" id="studio-key-admin"> <span id="studio-admin-label">Use the administrator key from .env</span></label>
+                <label><span class="field-label">Your key</span>
+                  <input id="studio-key" type="password" autocomplete="off" spellcheck="false" autocapitalize="off" maxlength="512" placeholder="Kept in this tab's memory only">
+                </label>
+              </fieldset>
+              <label><span class="field-label">3. Model</span>
+                <select id="studio-model"></select>
+              </label>
+              <label><span class="field-label">4. Retrieval</span>
+                <select id="studio-retrieval">
+                  <option value="semantic">Gemini semantic retrieval (embeddings)</option>
+                  <option value="lexical">Local lexical retrieval (no embeddings)</option>
+                </select>
+              </label>
+              <label class="check"><input type="checkbox" id="studio-lexical-fallback"> If semantic retrieval fails, allow local lexical retrieval instead</label>
+              <div class="consent">
+                <p class="small" id="studio-consent-text"></p>
+                <label class="check"><input type="checkbox" id="studio-consent"> <strong>5. I consent</strong> to sending synthetic text to the selected provider for requests from this tab.</label>
+              </div>
+              <div class="row">
+                <button type="button" class="btn btn-secondary" id="studio-discover">Discover free models</button>
+                <button type="button" class="btn btn-secondary" id="studio-test">Test connection</button>
+                <button type="button" class="btn btn-primary" id="studio-activate" disabled>Activate</button>
+                <button type="button" class="btn btn-ghost" id="studio-disconnect">Disconnect</button>
+              </div>
+              <p class="muted small" id="studio-key-policy"></p>
+            </form>
+            <div class="stack">
+              <div class="card stack" id="studio-active"></div>
+              <div class="card stack" id="studio-results"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Responsible AI -->
+        <section class="screen" id="responsible" data-title="Responsible AI" data-group="AI Intelligence">
+          <p class="lead">How Jurisavya AI limits the ways an AI-assisted review can go wrong, and what it cannot guarantee.</p>
+          <div class="card notice" role="note">{{ disclaimer }}</div>
+          <div class="principles">
+            <article class="card">
+              <h3>Document-grounded answers</h3>
+              <p>Answers come only from the selected document. A cloud answer is kept only if every quote appears word for word in a retrieved passage, every number appears in a cited quote, and no verdict language is used. Otherwise a labeled extractive answer is shown instead.</p>
+            </article>
+            <article class="card">
+              <h3>Semantic and lexical retrieval</h3>
+              <p>Semantic retrieval uses Gemini embeddings. Lexical retrieval ranks passages by shared words and common contract synonyms, locally. Each answer says which method found its evidence.</p>
+            </article>
+            <article class="card">
+              <h3>Evidence verification</h3>
+              <p>An answer that reports conflicting clauses must quote each side. Drafting notes, reviewer comments, and instructions aimed at AI systems are never treated as contract terms.</p>
+            </article>
+            <article class="card">
+              <h3>Citation validation</h3>
+              <p>A citation must exist in the quoted passage. Verifying that a quote exists does not prove it is the best evidence. A person should still read the clause.</p>
+            </article>
+            <article class="card">
+              <h3>Abstention</h3>
+              <p>When the text does not support an answer, the copilot says so instead of guessing. Provisions that keyword search did not find are labeled "Provision not detected", which is not proof that they are absent.</p>
+            </article>
+            <article class="card">
+              <h3>Prompt injection limits</h3>
+              <p>Questions that try to override instructions are refused before any cloud call, and document text is treated as data. These controls reduce prompt injection. They do not fully prevent it.</p>
+            </article>
+            <article class="card">
+              <h3>Provider data sharing</h3>
+              <p>With cloud AI, the question and retrieved passages are sent to Google or to OpenRouter and the model host it chooses. Free tiers may log or use submitted text. Use synthetic documents only.</p>
+            </article>
+            <article class="card">
+              <h3>Temporary API credentials</h3>
+              <p>A key entered in AI Model Studio stays in this tab's memory and is sent only with that tab's AI requests. It is never stored in the database, logs, browser storage, or URLs. Reload or Disconnect forgets it.</p>
+            </article>
+            <article class="card">
+              <h3>Human legal oversight</h3>
+              <p>Every extracted field and potential risk is marked for human review. Severity is a review priority. The product never calls a contract legally safe or unsafe.</p>
+            </article>
+            <article class="card">
+              <h3>Synthetic documents only</h3>
+              <p>This prototype is for fictional contracts. Do not upload real client, employer, or privileged documents.</p>
+            </article>
+            <article class="card">
+              <h3>Evaluation limits</h3>
+              <p>The evaluation datasets are small, synthetic, and written by the same author as the rules. Faithfulness is an automated check. No result has been reviewed by a lawyer, and no production legal accuracy is claimed.</p>
+            </article>
+          </div>
+          <div class="card">
+            <h3>Hosted and local capabilities</h3>
+            <div class="table-wrap" id="capabilities"></div>
+          </div>
         </section>
       </main>
     </div>
   </div>
+
+  <dialog id="confirm-dialog" aria-labelledby="confirm-title">
+    <form method="dialog" class="stack">
+      <h3 id="confirm-title">Confirm</h3>
+      <p id="confirm-body"></p>
+      <div class="row row-end">
+        <button type="submit" value="cancel" class="btn btn-ghost" id="confirm-cancel">Cancel</button>
+        <button type="submit" value="confirm" class="btn btn-danger" id="confirm-ok">Confirm</button>
+      </div>
+    </form>
+  </dialog>
   <script src="/static/js/app.js"></script>
 </body>
 </html>

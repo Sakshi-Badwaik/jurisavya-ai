@@ -26,6 +26,8 @@ Vercel also sets `VERCEL` on its own. If `APP_MODE` is missing or wrongly set to
 4. Add the environment variables above.
 5. Deploy and open the URL.
 6. Check that the three sample contracts load, a governing-law question quotes Delaware, and an upload returns 403.
+7. Check that the mode label reads "Hosted demo", AI Model Studio and the upload and Configure AI actions are absent, and delete and index calls return 403. `scripts/browser_acceptance.py` runs the same hosted checks locally (with `VERCEL=1` and a fake key that must be ignored); run it before pushing.
+8. Model Benchmarking and AI Analytics read only files in the bundle. They never start an evaluation.
 
 ## What the public demo must show
 

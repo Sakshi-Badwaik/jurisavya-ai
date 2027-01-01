@@ -4,7 +4,7 @@ This checks how verifier changes treat answers a model already gave. It is not a
 measurement: a real model may answer differently after a prompt change.
 
 Usage:
-    python -m evaluation.replay_recorded [--report evaluation/results/live_latest.json]
+    python -m evaluation.replay_recorded [--report evaluation/results/live_latest.json] [--save]
 """
 
 from __future__ import annotations
@@ -17,11 +17,12 @@ from pathlib import Path
 
 from config import load_settings
 from database.memory_repository import MemoryRepository
-from evaluation.live_evaluation import DATASET_PATH, LATEST_PATH, grade_question, load_library
+from evaluation.live_evaluation import DATASET_PATH, LATEST_PATH, RESULTS_DIR, grade_question, load_library
 from services.ai_session import AIRoute
 from services.errors import GatewayError
 from services.llm_gateway import Generation
 from services.retrieval import grounded_answer
+from services.textutil import utcnow
 
 
 class RecordedGenerator:
@@ -76,12 +77,14 @@ def replay(report: dict) -> list[dict]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--report", default=str(LATEST_PATH))
+    parser.add_argument("--save", action="store_true", help="Write results/replay_latest.json for the benchmarking screen.")
     args = parser.parse_args(argv)
     path = Path(args.report)
     if not path.exists():
         print(f"No recorded report at {path}.")
         return 1
-    rows = replay(json.loads(path.read_text(encoding="utf-8")))
+    report = json.loads(path.read_text(encoding="utf-8"))
+    rows = replay(report)
     for row in rows:
         added = f" added={row['verifier_added']}" if row["verifier_added"] else ""
         reason = f" reason={row['reason']}" if row["reason"] else ""
@@ -91,6 +94,20 @@ def main(argv: list[str] | None = None) -> int:
         f"replay passed {sum(r['replay_passed'] for r in rows)}/{len(rows)}; "
         f"rejected by the current verifier {sum(r['outcome'] == 'rejected' for r in rows)}"
     )
+    if args.save:
+        record = {
+            "finished_at": utcnow(),
+            "source_report": path.name,
+            "recorded_model": (report.get("models") or {}).get("generation"),
+            "cases": len(rows),
+            "recorded_passed": sum(r["recorded_passed"] for r in rows),
+            "replay_passed": sum(r["replay_passed"] for r in rows),
+            "rejected": sum(r["outcome"] == "rejected" for r in rows),
+            "rows": rows,
+        }
+        RESULTS_DIR.mkdir(exist_ok=True)
+        (RESULTS_DIR / "replay_latest.json").write_text(json.dumps(record, indent=2), encoding="utf-8")
+        print("Saved replay_latest.json")
     return 0
 
 

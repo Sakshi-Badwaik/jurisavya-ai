@@ -13,11 +13,16 @@ Usage:
     python -m evaluation.provider_comparison                          # dry run, no network
     python -m evaluation.provider_comparison --live                   # Gemini and OpenRouter, semantic retrieval
     python -m evaluation.provider_comparison --live --retrieval lexical --providers openrouter
+    python -m evaluation.provider_comparison --dataset evaluation/phase5_dataset.json --split dev --subset full
+
+Other datasets use the same grader and checks. A dataset with a frozen held-out split needs
+`--split dev`, or `--confirm-heldout` for the one release measurement.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import statistics
 import sys
@@ -59,14 +64,18 @@ class SharedQueryEmbedder:
         return self.queries[question]
 
 
-def select_cases(dataset: dict, ids: list[str] | None) -> list[dict]:
+def select_cases(dataset: dict, ids: list[str] | None, split: str = "all", subset: str = "core") -> list[dict]:
     if ids:
         by_id = {case["id"]: case for case in dataset["cases"]}
         missing = [case_id for case_id in ids if case_id not in by_id]
         if missing:
             raise SystemExit(f"Unknown case ids: {', '.join(missing)}")
         return [by_id[case_id] for case_id in ids]
-    return [case for case in dataset["cases"] if case.get("core")]
+    in_split = {
+        key for key, spec in dataset["documents"].items()
+        if split == "all" or (spec.get("split") or "original") == split
+    }
+    return [case for case in dataset["cases"] if case["document"] in in_split and (subset == "full" or case.get("core"))]
 
 
 def run_case(case: dict, document: dict, settings, route: AIRoute, repo) -> dict:
@@ -210,6 +219,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--interval", type=float, default=4.5, help="Seconds between generation calls per provider.")
     parser.add_argument("--embed-interval", type=float, default=0.7, help="Seconds between embedding calls.")
     parser.add_argument("--database", default=str(ROOT / "data" / "live_eval.db"), help="Embedding cache shared with the live evaluation.")
+    parser.add_argument("--dataset", default=str(DATASET_PATH), help="Dataset JSON. The default is the original live dataset.")
+    parser.add_argument("--split", choices=["dev", "heldout", "all"], default="all")
+    parser.add_argument("--subset", choices=["core", "full"], default="core", help="core = cases marked core; full = every case in the split.")
+    parser.add_argument("--confirm-heldout", action="store_true", help="Required to include a frozen held-out split.")
     args = parser.parse_args(argv)
     unknown = [p for p in args.providers if p not in ("gemini", "openrouter")]
     if unknown or not args.providers:
@@ -225,9 +238,20 @@ def main(argv: list[str] | None = None) -> int:
         gemini_embedding_model=settings.gemini_embedding_model or DEFAULT_EMBEDDING_MODEL,
         embedding_dimensions=settings.embedding_dimensions or 768,
     )
-    dataset = json.loads(DATASET_PATH.read_text(encoding="utf-8"))
-    cases = select_cases(dataset, args.cases)
+    dataset_path = Path(args.dataset)
+    dataset_bytes = dataset_path.read_bytes()
+    dataset = json.loads(dataset_bytes)
+    has_heldout = any(spec.get("split") == "heldout" for spec in dataset["documents"].values())
+    if has_heldout and args.split != "dev" and not args.confirm_heldout:
+        print("This dataset has a frozen held-out split. Use --split dev, or add --confirm-heldout for the release measurement.")
+        return 2
+    cases = select_cases(dataset, args.cases, args.split, args.subset)
+    if not cases:
+        print("No cases match this dataset, split, and subset.")
+        return 2
     database = Path(args.database)
+    original = dataset_path.resolve() == DATASET_PATH.resolve()
+    print(f"Dataset: {dataset_path.name} (sha256 {hashlib.sha256(dataset_bytes).hexdigest()[:12]}), split {args.split}, subset {args.subset}")
 
     print(f"Cases ({len(cases)}): {', '.join(case['id'] for case in cases)}")
     print(f"Providers: {', '.join(args.providers)}; retrieval: {args.retrieval} (shared by every provider)")
@@ -281,6 +305,10 @@ def main(argv: list[str] | None = None) -> int:
         "run_id": str(uuid.uuid4()),
         "started_at": started_at,
         "finished_at": utcnow(),
+        "dataset": dataset_path.name,
+        "dataset_sha256": hashlib.sha256(dataset_bytes).hexdigest(),
+        "split": args.split,
+        "subset": args.subset,
         "retrieval": args.retrieval,
         "embedding": {"model": run_settings.gemini_embedding_model, "dimensions": run_settings.embedding_dimensions},
         "top_k": run_settings.top_k,
@@ -301,11 +329,13 @@ def main(argv: list[str] | None = None) -> int:
             raise RuntimeError("Refusing to save a report that contains an API key.")
     RESULTS_DIR.mkdir(exist_ok=True)
     stamp = report["finished_at"].replace(":", "").replace("+0000", "Z")
-    (RESULTS_DIR / f"provider_comparison_{stamp}.json").write_text(text, encoding="utf-8")
-    LATEST_PATH.write_text(text, encoding="utf-8")
+    prefix = "provider_comparison" if original else f"provider_comparison_{dataset_path.stem}_{args.split}"
+    (RESULTS_DIR / f"{prefix}_{stamp}.json").write_text(text, encoding="utf-8")
+    latest = LATEST_PATH if original else RESULTS_DIR / f"{prefix}_latest.json"
+    latest.write_text(text, encoding="utf-8")
     for name, summary in report["arms"].items():
         print(f"\n[{name}] {json.dumps(summary)}")
-    print(f"Saved {LATEST_PATH}")
+    print(f"Saved {latest}")
     return 0
 
 

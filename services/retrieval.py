@@ -15,7 +15,16 @@ from services.citations import build_citation, validate_citations
 from services.embeddings import check_vector, ensure_index, rank_chunks
 from services.errors import GatewayError, RetrievalUnavailable, WriteNotAllowed
 from services.failures import describe
-from services.textutil import content_tokens, is_editorial, is_heading, is_injection, normalize_space, split_sentences
+from services.textutil import (
+    content_tokens,
+    is_editorial,
+    is_heading,
+    is_injection,
+    looks_like_heading,
+    normalize_space,
+    split_sentences,
+    synonyms,
+)
 
 EXTRACTIVE_LABEL = (
     "Extractive retrieval only: the sentences above are quoted from the selected document "
@@ -130,17 +139,22 @@ def lexical_answer(question: str, chunks: list[dict], top_k: int) -> dict:
     document_tokens: set[str] = set()
     for chunk in chunks:
         document_tokens.update(content_tokens(chunk["text"]))
-    if any(len(token) >= 6 and token not in document_tokens for token in tokens):
+    if any(len(token) >= 6 and token not in document_tokens and not (synonyms(token) & document_tokens) for token in tokens):
         return _abstain()
     best_by_chunk: dict[str, float] = {}
     hits: list[tuple[float, str, dict]] = []
     for chunk in chunks:
+        heading: set[str] = set(content_tokens(chunk.get("section_label") or ""))
         for sentence in split_sentences(chunk["text"]):
-            # Headings are not answers. Drafting notes and instructions aimed at an AI are never quoted as evidence.
-            if sentence.lower().startswith("section ") or is_injection(sentence) or is_editorial(sentence):
+            # Headings are not answers, but their words give context to the sentences beneath them.
+            if looks_like_heading(sentence):
+                heading = set(content_tokens(sentence))
                 continue
-            score = _overlap(tokens, sentence)
-            if score >= 0.5:
+            # Drafting notes and instructions aimed at an AI are never quoted as evidence.
+            if is_injection(sentence) or is_editorial(sentence):
+                continue
+            score = _overlap(tokens, sentence, heading)
+            if score >= MIN_SENTENCE_SCORE:
                 hits.append((score, sentence, chunk))
                 best_by_chunk[chunk["id"]] = max(best_by_chunk.get(chunk["id"], 0), score)
     if not hits:
@@ -149,7 +163,9 @@ def lexical_answer(question: str, chunks: list[dict], top_k: int) -> dict:
         chunk_id
         for chunk_id, _score in sorted(best_by_chunk.items(), key=lambda item: item[1], reverse=True)[:top_k]
     }
-    hits = [hit for hit in hits if hit[2]["id"] in allowed]
+    best = max(score for score, _sentence, _chunk in hits)
+    # Quote only sentences that are nearly as relevant as the best one; weaker overlaps add noise.
+    hits = [hit for hit in hits if hit[2]["id"] in allowed and hit[0] >= best * RELATIVE_CUTOFF]
     hits.sort(key=lambda item: item[0], reverse=True)
     chosen: list[tuple[str, dict]] = []
     seen: set[str] = set()
@@ -234,8 +250,9 @@ def lexical_rank(question: str, chunks: list[dict], top_k: int) -> list[tuple[fl
     for chunk in chunks:
         have = set(content_tokens(chunk["text"]))
         matched = sum(1 for token in tokens if token in have)
+        related = sum(1 for token in tokens if token not in have and synonyms(token) & have)
         if matched:
-            scored.append((matched / len(tokens), chunk))
+            scored.append(((matched + SYNONYM_CREDIT * related) / len(tokens), chunk))
     scored.sort(key=lambda item: item[0], reverse=True)
     return scored[:top_k]
 
@@ -402,10 +419,29 @@ def parsed_json(text: str) -> str:
     return cleaned
 
 
-def _overlap(query_tokens: list[str], sentence: str) -> float:
+MIN_SENTENCE_SCORE = 0.5
+RELATIVE_CUTOFF = 0.8
+SYNONYM_CREDIT = 0.8
+HEADING_CREDIT = 0.5
+
+
+def _overlap(query_tokens: list[str], sentence: str, heading: set[str] | frozenset = frozenset()) -> float:
+    """Share of question words a sentence supports. Literal words count fully; contract synonyms and words
+    from the heading above the sentence count partly. A sentence with no literal match scores zero."""
     have = set(content_tokens(sentence))
-    matched = sum(1 for token in query_tokens if token in have)
-    return matched / len(query_tokens)
+    literal = 0
+    credit = 0.0
+    for token in query_tokens:
+        if token in have:
+            literal += 1
+            credit += 1.0
+        elif synonyms(token) & have:
+            credit += SYNONYM_CREDIT
+        elif token in heading or synonyms(token) & heading:
+            credit += HEADING_CREDIT
+    if not literal:
+        return 0.0
+    return credit / len(query_tokens)
 
 
 def _abstain() -> dict:

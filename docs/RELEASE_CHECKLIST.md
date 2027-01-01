@@ -1,0 +1,54 @@
+# Release checklist
+
+Run this before any local checkpoint, push, or deploy. Pushing and deploying each need the owner's explicit approval.
+
+## Automated (no network, no key)
+
+```bash
+source .venv/bin/activate
+node --check static/js/app.js
+python -m pytest
+python -m evaluation.release_checks                       # refreshes the record the dashboard shows
+python -m evaluation.evaluation_runner                    # golden set
+python -m evaluation.live_evaluation --dataset evaluation/phase5_dataset.json --split dev --subset full
+python -m evaluation.replay_recorded
+python scripts/browser_acceptance.py                      # needs local Google Chrome; installs nothing
+```
+
+Expected as of 2027-01-01: 172 tests passed (81 offline, 91 mocked), golden 31/31, dev 13/13, replay 17/17, browser 85/85.
+
+Do not run the Phase 5 held-out split again. It was measured once and is no longer a clean estimate. Do not start any `--live` command without approval.
+
+## Security
+
+- [ ] `git status` shows no `.env`, `data/`, `*.db`, uploads, or `.venv/`
+- [ ] `git check-ignore .env data/jurisavya.db` confirms both are ignored
+- [ ] A key-pattern scan of tracked files and history finds nothing (print counts, never values)
+- [ ] No `verify=False`, `CERT_NONE`, or `check_hostname=False` anywhere (a test enforces this)
+- [ ] `static/js/app.js` has no `innerHTML` and stores only the onboarding flag and hosted session counters (a test enforces this)
+- [ ] Hosted mode: `/api/config` reports `mode: hosted`, `ai_enabled: false`, `studio_enabled: false`, `uploads_enabled: false`; upload, delete, and index return 403 (the browser script checks these with a fake key present)
+- [ ] OpenRouter free-only is on; no live evaluation runs on page load
+
+## Manual acceptance (about 15 minutes)
+
+Start the app (`python -m uvicorn app:app --reload`; use `--port 8001` if 8000 is taken) and use a private window.
+
+1. **Overview:** guide visible on first visit; Dismiss hides it and survives reload; Guide brings it back. Mode label reads "Local · extractive" in the top bar and the hero.
+2. **Walkthrough:** Start the sample walkthrough; step 1 previews the vendor agreement, step 2 fills a question, Ask moves to step 3, Exit works.
+3. **Copilot:** ask "What is the governing law?" on the NDA; expand the citation; Copy answer; Helpful. Ask "What is the weather on Mars?" and see Insufficient evidence. Clear conversation.
+4. **Library:** drag a synthetic `.txt` in; drop it again (duplicate message); try a `.png` (refused in the browser); search; sort; preview; delete with Cancel, then Delete.
+5. **Contract Intelligence:** Review contract; click provisions; read the three labels.
+6. **Risk Intelligence:** Assess; filter High, then a category; find a conflict with Clause A and Clause B; switch to the mutual NDA and read the editorial notes listed separately.
+7. **Model Benchmarking:** filter provider = OpenRouter (Not measured — network restricted); preview a dev run; read the approval note; run the golden set.
+8. **AI Analytics:** billed cost reads Unknown.
+9. **AI Model Studio:** press Test connection without consent (nothing is sent); key field is masked. Do not enter a real key unless you intend a live call.
+10. **Keyboard only:** Tab to the skip link, Enter, reach every screen, open and close the delete dialog with the keyboard.
+11. **Phone width** (browser device mode, 390 px): menu opens and closes (Escape too), no sideways scrolling, mode label visible.
+12. **Not automated:** zoom to 200%, a screen reader pass (VoiceOver: Cmd+F5), and forced-colors mode.
+13. **Hosted:** `APP_MODE=hosted python -m uvicorn app:app --port 8002`; no Studio, no upload, Reset demo present, answers are extractive.
+
+## Checkpoint
+
+- [ ] Docs updated (README, PRD, ARCHITECTURE, EVALUATION, RESPONSIBLE_AI, HANDOVER, DEPLOYMENT, ROADMAP, PRODUCT_EXPERIENCE)
+- [ ] `git add` specific paths; review `git diff --cached --stat`
+- [ ] Commit locally. No push, no deploy without approval.

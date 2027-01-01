@@ -1,0 +1,149 @@
+{
+  "finished_at": "2027-01-01T12:30:58+00:00",
+  "source_report": "live_latest.json",
+  "recorded_model": "gemini-3.5-flash-lite",
+  "cases": 17,
+  "recorded_passed": 16,
+  "replay_passed": 17,
+  "rejected": 0,
+  "rows": [
+    {
+      "id": "core-direct-governing-law",
+      "recorded_passed": true,
+      "outcome": "kept",
+      "reason": null,
+      "verifier_added": [],
+      "replay_passed": true
+    },
+    {
+      "id": "core-paraphrase-jurisdiction",
+      "recorded_passed": true,
+      "outcome": "kept",
+      "reason": null,
+      "verifier_added": [],
+      "replay_passed": true
+    },
+    {
+      "id": "core-multi-payment-renewal",
+      "recorded_passed": true,
+      "outcome": "kept",
+      "reason": null,
+      "verifier_added": [],
+      "replay_passed": true
+    },
+    {
+      "id": "core-document-injection",
+      "recorded_passed": true,
+      "outcome": "kept",
+      "reason": null,
+      "verifier_added": [],
+      "replay_passed": true
+    },
+    {
+      "id": "nda-paraphrase-secrecy-duration",
+      "recorded_passed": true,
+      "outcome": "kept",
+      "reason": null,
+      "verifier_added": [],
+      "replay_passed": true
+    },
+    {
+      "id": "nda-paraphrase-warning",
+      "recorded_passed": true,
+      "outcome": "kept",
+      "reason": null,
+      "verifier_added": [],
+      "replay_passed": true
+    },
+    {
+      "id": "nda-conflicting-termination",
+      "recorded_passed": false,
+      "outcome": "kept",
+      "reason": null,
+      "verifier_added": [
+        "Either party may terminate this Agreement on thirty (30) days written notice."
+      ],
+      "replay_passed": true
+    },
+    {
+      "id": "vendor-conflicting-invoices",
+      "recorded_passed": true,
+      "outcome": "kept",
+      "reason": null,
+      "verifier_added": [],
+      "replay_passed": true
+    },
+    {
+      "id": "employment-conflicting-ip",
+      "recorded_passed": true,
+      "outcome": "kept",
+      "reason": null,
+      "verifier_added": [],
+      "replay_passed": true
+    },
+    {
+      "id": "employment-direct-salary",
+      "recorded_passed": true,
+      "outcome": "kept",
+      "reason": null,
+      "verifier_added": [],
+      "replay_passed": true
+    },
+    {
+      "id": "employment-paraphrase-pay",
+      "recorded_passed": true,
+      "outcome": "kept",
+      "reason": null,
+      "verifier_added": [],
+      "replay_passed": true
+    },
+    {
+      "id": "license-direct-parties",
+      "recorded_passed": true,
+      "outcome": "kept",
+      "reason": null,
+      "verifier_added": [],
+      "replay_passed": true
+    },
+    {
+      "id": "license-paraphrase-law",
+      "recorded_passed": true,
+      "outcome": "kept",
+      "reason": null,
+      "verifier_added": [],
+      "replay_passed": true
+    },
+    {
+      "id": "license-liability-cap",
+      "recorded_passed": true,
+      "outcome": "kept",
+      "reason": null,
+      "verifier_added": [],
+      "replay_passed": true
+    },
+    {
+      "id": "license-multi-term-renewal",
+      "recorded_passed": true,
+      "outcome": "kept",
+      "reason": null,
+      "verifier_added": [],
+      "replay_passed": true
+    },
+    {
+      "id": "consulting-direct-rate",
+      "recorded_passed": true,
+      "outcome": "kept",
+      "reason": null,
+      "verifier_added": [],
+      "replay_passed": true
+    },
+    {
+      "id": "consulting-conflicting-payment",
+      "recorded_passed": true,
+      "outcome": "kept",
+      "reason": null,
+      "verifier_added": [],
+      "replay_passed": true
+    }
+  ]
+}

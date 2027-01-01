@@ -12,12 +12,13 @@ Use http://127.0.0.1:8000. The interpreter is `.venv/bin/python` on Python 3.14.
 
 ## Walkthrough for a portfolio demo
 
-1. Dashboard. With the bundled imports, document count is 3 and question count is 0 until you ask something. Latency stays "Not enough data" until then.
-2. Legal Copilot. Select the mutual NDA. Ask "What is the governing law?" The quote should name Delaware and cite page 2. Ask "What is the weather on Mars?" and show the abstention.
-3. Contract Intelligence. Extract clauses. Indemnification on the NDA is not found.
-4. Risk Assessment. The NDA shows unlimited liability and a one-sided termination right, with the sentences attached. The screen does not say the contract is unsafe.
-5. Analytics. Feedback buttons change the local counts. The evaluation panel shows the latest measured golden-set rates.
-6. Delete a document you uploaded and show that a later question returns "not found". Leave the samples if you still want them on the dashboard.
+1. Overview. With the bundled imports, document count is 3 and question count is 0 until you ask something. Median answer time reads "No data yet". Press **Start the sample walkthrough** for a guided tour that needs no key.
+2. Legal Copilot. Select the mutual NDA. Ask "What is the governing law?" The quote should name Delaware and cite page 2; expand the citation card. Ask "What is the weather on Mars?" and show "Insufficient evidence".
+3. Contract Intelligence. Press **Review contract**. Each provision shows "Provision detected", "Uncertain — requires review", or "Provision not detected"; select one to see its excerpt on the right. Indemnification on the NDA is not detected.
+4. Risk Intelligence. The NDA shows unlimited liability and a one-sided termination right, with the sentences attached. Filter by severity. The screen does not say the contract is unsafe.
+5. Model Benchmarking. Saved results grouped by dataset; OpenRouter reads "Not measured — network restricted". Preview a run to show the plan and approval note.
+6. AI Analytics. Feedback buttons change the local counts; cost is split into estimated, reported, and billed (unknown).
+7. Document Library. Drag a synthetic TXT in, drop it again to show duplicate detection, then delete it (with confirmation) and show that a later question returns "Insufficient evidence".
 
 ## Hosted demo
 
@@ -114,6 +115,16 @@ Phase 5 made no live API call.
   - Replay: 17/17.
   - Details are in `docs/EVALUATION.md`.
 
+## Phase 5B and 6 release checkpoint (2027-01-01)
+
+No live API call was made. OpenRouter was not retried.
+- **UI:** new design system, two navigation groups, mobile menu, onboarding and sample walkthrough, and redesigned Copilot, Library, Contract Intelligence, Risk Intelligence, AI Analytics, Model Benchmarking, AI Model Studio, and Responsible AI screens. See `docs/PRODUCT_EXPERIENCE.md`.
+- **Benchmarking:** `evaluation/benchmarks.py` and two read-only routes. The runner preview cannot start a run. `provider_comparison` gained `--dataset`, `--split`, `--subset`, and `--confirm-heldout`.
+- **Retrieval:** contract synonyms, no quoted headings, tighter sentence selection. Dev only. The held-out split was not rerun and is no longer a clean estimate.
+- **Browser acceptance:** `python scripts/browser_acceptance.py` (local Chrome, no install). It found and fixed: a double-delete race in the confirmation dialog, a 182 px mobile overflow from screen-reader-only table text, and four badge colors below WCAG AA contrast.
+- **Results:** 172 tests passed (81 offline, 91 mocked); golden 31/31; dev 13/13; original extractive set 14/25; replay 17/17; browser 85/85.
+- **Before a commit:** `python -m evaluation.release_checks`, `python scripts/browser_acceptance.py`, then `docs/RELEASE_CHECKLIST.md`.
+
 ## Gemini cloud demo
 
 These steps need the restored Gemini settings listed under Cloud configuration.
@@ -150,7 +161,7 @@ The GitHub remote is `https://github.com/Sakshi-Badwaik/jurisavya-ai`. Do not pu
 2. Run the live evaluation three times and report the variance, since one run is not a rate. This also measures the revised conflict prompt.
 3. With approval, run the live Gemini pipeline once on the Phase 5 held-out split. Only the extractive path has been measured there.
 4. Have someone other than the rule author write a new held-out set, since the Phase 5 held-out contracts share the author's phrasing.
-5. Improve extractive paraphrase handling, and stop lexical answers from quoting headings, using the dev split only.
+5. Done in Phase 6 (dev split only): paraphrase synonyms and no quoted headings. Next, write a fresh held-out set to measure it independently.
 6. Have a person review faithfulness and risk findings, replacing the automated proxy. The dashboard has a human-review slot that reads "none recorded".
 7. Add a real "task complete" control so the North Star metric is measurable.
 8. Add authentication and abuse limits before any public model key.
