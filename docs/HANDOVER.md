@@ -64,7 +64,7 @@ Testing OpenRouter by hand (this is the only step that contacts OpenRouter):
 
 ## Phase 4B release checkpoint (2027-01-01)
 
-Everything below was checked offline. No live call was made in Phase 4B.
+Everything below was checked offline, except the approved provider comparison.
 - **Operating modes:** mocked tests in `tests/test_release_checks.py` cover four modes and check which services each one calls:
   - Gemini generation with Gemini embeddings
   - OpenRouter generation with Gemini embeddings
@@ -77,8 +77,13 @@ Everything below was checked offline. No live call was made in Phase 4B.
 - **Security review:** no finding at medium severity or above. One low finding was fixed: free-only mode now discards an unverifiable OpenRouter response.
   - A scan found neither real key in any file outside `.env` or in Git history.
   - Fake test keys no longer use real key prefixes.
-- **Pending and needing approval:** `python -m evaluation.provider_comparison --live` (10 generations and 4 query embeddings), and a rerun of `live_evaluation --subset full` to measure the revised prompt.
-  - With the current `.env`, the script uses `gemini-3.5-flash-lite` and `gemini-embedding-2` at 768 dimensions when the Gemini model settings are blank. You can override them with `--gemini-model` and `--openrouter-model`.
+- **Provider comparison:** run with approval on 2027-01-01.
+  - Gemini passed 5/5 on its own answers, with a median latency of 3,078 ms.
+  - OpenRouter was blocked by this machine's network. TLS interception returns "Access Denied" for `openrouter.ai`, so all five requests fell back and no OpenRouter quality was measured.
+  - The manual Studio test will hit the same block on this network.
+  - Rerun it from a network that allows `openrouter.ai`. Do not disable certificate checks.
+- **Pending:** a rerun of `live_evaluation --subset full` to measure the revised conflict prompt. This needs approval.
+- **Model defaults:** with the current `.env`, the script uses `gemini-3.5-flash-lite` and `gemini-embedding-2` at 768 dimensions when the Gemini model settings are blank. You can override them with `--gemini-model` and `--openrouter-model`.
 
 ## Gemini cloud demo
 
@@ -112,7 +117,7 @@ The GitHub remote is `https://github.com/Sakshi-Badwaik/jurisavya-ai`. Do not pu
 
 ## Backlog, in order
 
-1. With approval, run `evaluation/provider_comparison.py --live`, then record the results in `docs/EVALUATION.md`. Groq, OpenAI, and Anthropic are deferred.
+1. From a network that allows `openrouter.ai`, and with approval, rerun `evaluation/provider_comparison.py --live`, then record the OpenRouter results in `docs/EVALUATION.md`. Groq, OpenAI, and Anthropic are deferred.
 2. Run the live evaluation three times and report the variance, since one run is not a rate. This also measures the revised conflict prompt.
 3. Grow the held-out set to at least ten naturally worded contracts, written without looking at the rules. The current two informed the absence wording.
 4. Improve rule recall on the held-out contracts: automatic renewal, one-sided termination, ambiguous payment, and unlimited liability.

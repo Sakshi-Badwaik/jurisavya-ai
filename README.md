@@ -81,7 +81,10 @@ That table predates Phase 4B. Two changes since then were measured offline only:
 - **Rule wording:** the rules now accept common alternative wording for confidentiality, dispute resolution, and IP. Rule-only risk precision went from 79% to 100% (19/19), with recall still 83%. The held-out contracts informed this change.
 - **Conflicting clauses:** a reported conflict must now cite both sides. Replaying the recorded answers through the new check fixes the one live miss and changes no other answer.
 
-A Gemini and OpenRouter comparison on the five core cases is prepared but has not been run:
+A Gemini and OpenRouter comparison on the five core cases ran on 2027-01-01.
+- Gemini passed 5/5, with a median latency of 3.1 s.
+- OpenRouter could not be reached from this machine's network, which intercepts TLS to `openrouter.ai`. It has no quality result yet.
+- Details are in `docs/EVALUATION.md`.
 
 ```bash
 python -m evaluation.provider_comparison          # dry run: plan only, no network

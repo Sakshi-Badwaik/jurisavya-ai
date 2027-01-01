@@ -7,7 +7,7 @@ Every score below was produced by a command in this workspace. None is estimated
 | Deterministic golden set | `python -m evaluation.evaluation_runner` | None | Only when "Run evaluation" is pressed |
 | Mocked cloud and security tests | `python -m pytest` | None. The gateway is faked or stubbed. | No |
 | Live comparison | `python -m evaluation.live_evaluation --live --subset core\|full` | Gemini | Never. The dashboard only reads the saved file. |
-| Provider comparison | `python -m evaluation.provider_comparison --live` | Gemini and OpenRouter | Never. **Prepared, not yet run.** |
+| Provider comparison | `python -m evaluation.provider_comparison --live` | Gemini and OpenRouter | Never. Run once on 2027-01-01, with approval. |
 | Recorded-output replay | `python -m evaluation.replay_recorded` | None | No |
 
 Without `--live`, the live script runs the extractive arm only, makes no network call, and writes no file. The provider comparison without `--live` prints its plan and the embedding-cache status, and writes no result file.
@@ -111,16 +111,34 @@ In the latest run, the verifier added "Either party may terminate this Agreement
 
 A first version of the check rejected two correct recorded answers, `vendor-conflicting-invoices` and `employment-conflicting-ip`. They quoted one block containing both sides plus the conflict remark. The check now counts operative sentences inside each quote. A replay shows how the verifier treats past outputs. It does not show how a model answers the revised prompt; that needs a live run.
 
-## Provider comparison (prepared, not run)
+## Provider comparison, 2027-01-01 (run with approval)
 
 `evaluation/provider_comparison.py` runs the five core cases through Gemini and OpenRouter generation with identical retrieval. For each provider and case it records:
 - the provider, the requested model, and the model that actually answered
 - answer correctness, citation correctness, and abstention
 - latency, tokens, and the cost the provider reported or an estimate
 
-A fallback earns the provider nothing. The dry run found every chunk of the evaluation contracts already embedded (`gemini-embedding-2`, 768 dimensions), so a semantic run needs 10 generation calls and 4 query embeddings. Two core cases share a question.
+A fallback earns the provider nothing. The run used `gemini-embedding-2` at 768 dimensions, with every document vector already cached. It made 4 query embeddings, because two core cases share a question.
 
-**No provider comparison has been run. No OpenRouter result exists.** It runs only after separate approval.
+File: `results/provider_comparison_latest.json`.
+
+| | Gemini (`gemini-3.5-flash-lite`) | OpenRouter (`openrouter/free`) |
+| --- | --- | --- |
+| Passed (provider's own answers) | 5/5 | 0/5 (not measured, see below) |
+| Answer correctness | 4/4 | none |
+| Citation correctness | 4/4 | none |
+| Abstention | 1/1 | none |
+| Returned model | `gemini-3.5-flash-lite` | none returned |
+| Median latency | 3,078 ms | none |
+| Tokens | 3,266 input, 496 output | 0 |
+| Cost | not reported by Google; no prices in `.env`, so unknown | none |
+
+**OpenRouter was not reached, so it has no quality result.**
+- All five requests failed at the network layer and were shown as labeled extractive fallbacks. No other provider was tried.
+- The cause is outside the app. This machine's network intercepts TLS to `openrouter.ai`: it returns an "Access Denied" page signed with a certificate that is not publicly trusted. HTTPX correctly refuses that certificate.
+- Certificate checks were not disabled. OpenRouter needs a network that allows `openrouter.ai`.
+
+The 0/5 is a connectivity failure, not a measure of model quality.
 
 ## How the metrics are computed
 

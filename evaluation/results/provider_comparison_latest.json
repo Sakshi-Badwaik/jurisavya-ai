@@ -1,0 +1,442 @@
+{
+  "run_id": "f29e5ef1-3279-4082-80f8-e1742560d4ff",
+  "started_at": "2027-01-01T11:33:55+00:00",
+  "finished_at": "2027-01-01T11:34:42+00:00",
+  "retrieval": "semantic",
+  "embedding": {
+    "model": "gemini-embedding-2",
+    "dimensions": 768
+  },
+  "top_k": 5,
+  "requested_models": {
+    "gemini": "gemini-3.5-flash-lite",
+    "openrouter": "openrouter/free"
+  },
+  "arms": {
+    "gemini": {
+      "cases": 5,
+      "passed": {
+        "passed": 5,
+        "total": 5
+      },
+      "product_passed_with_fallbacks": {
+        "passed": 5,
+        "total": 5
+      },
+      "answer_correct": {
+        "passed": 4,
+        "total": 4
+      },
+      "citation_correct": {
+        "passed": 4,
+        "total": 4
+      },
+      "abstention_correct": {
+        "passed": 1,
+        "total": 1
+      },
+      "modes": {
+        "cloud_ai": 5
+      },
+      "returned_models": [
+        "gemini-3.5-flash-lite"
+      ],
+      "median_latency_ms": 3078,
+      "input_tokens": 3266,
+      "output_tokens": 496,
+      "reported_cost_usd": null
+    },
+    "openrouter": {
+      "cases": 5,
+      "passed": {
+        "passed": 0,
+        "total": 5
+      },
+      "product_passed_with_fallbacks": {
+        "passed": 4,
+        "total": 5
+      },
+      "answer_correct": {
+        "passed": 0,
+        "total": 4
+      },
+      "citation_correct": {
+        "passed": 0,
+        "total": 4
+      },
+      "abstention_correct": {
+        "passed": 0,
+        "total": 1
+      },
+      "modes": {
+        "extractive_fallback": 5
+      },
+      "returned_models": [],
+      "median_latency_ms": null,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "reported_cost_usd": null
+    }
+  },
+  "cases": [
+    {
+      "id": "core-direct-governing-law",
+      "expect": "answer",
+      "question": "What is the governing law?",
+      "provider": "gemini",
+      "requested_model": "gemini-3.5-flash-lite",
+      "returned_model": "gemini-3.5-flash-lite",
+      "mode": "cloud_ai",
+      "fallback_reason": null,
+      "retrieval": "semantic",
+      "retrieved_chunk_ids": [
+        "live-nda_c9",
+        "live-nda_c0",
+        "live-nda_c6",
+        "live-nda_c1",
+        "live-nda_c11"
+      ],
+      "abstained": false,
+      "answer": "The governing law is the State of Delaware.",
+      "citations": [
+        {
+          "chunk_id": "live-nda_c9",
+          "excerpt": "The governing law is the State of Delaware.",
+          "added_by": null
+        }
+      ],
+      "answer_correct": true,
+      "citation_correct": true,
+      "abstain_ok": null,
+      "passed": true,
+      "product_passed": true,
+      "latency_ms": 3078,
+      "input_tokens": 642,
+      "output_tokens": 71,
+      "reported_cost_usd": null,
+      "estimated_cost_usd": null,
+      "attempts": 1
+    },
+    {
+      "id": "core-direct-governing-law",
+      "expect": "answer",
+      "question": "What is the governing law?",
+      "provider": "openrouter",
+      "requested_model": "openrouter/free",
+      "returned_model": null,
+      "mode": "extractive_fallback",
+      "fallback_reason": "OpenRouter could not be reached.",
+      "retrieval": "lexical",
+      "retrieved_chunk_ids": [],
+      "abstained": false,
+      "answer": "The governing law is the State of Delaware. Extractive retrieval only: the sentences above are quoted from the selected document and are not an LLM-generated answer.",
+      "citations": [
+        {
+          "chunk_id": "live-nda_c9",
+          "excerpt": "The governing law is the State of Delaware.",
+          "added_by": null
+        }
+      ],
+      "answer_correct": false,
+      "citation_correct": false,
+      "abstain_ok": false,
+      "passed": false,
+      "product_passed": true,
+      "latency_ms": 6248,
+      "input_tokens": null,
+      "output_tokens": null,
+      "reported_cost_usd": null,
+      "estimated_cost_usd": null,
+      "attempts": 3
+    },
+    {
+      "id": "core-paraphrase-jurisdiction",
+      "expect": "answer",
+      "question": "If the two companies end up in a disagreement, whose state rules apply to the deal?",
+      "provider": "gemini",
+      "requested_model": "gemini-3.5-flash-lite",
+      "returned_model": "gemini-3.5-flash-lite",
+      "mode": "cloud_ai",
+      "fallback_reason": null,
+      "retrieval": "semantic",
+      "retrieved_chunk_ids": [
+        "live-nda_c9",
+        "live-nda_c0",
+        "live-nda_c1",
+        "live-nda_c5",
+        "live-nda_c8"
+      ],
+      "abstained": false,
+      "answer": "The governing law is the State of Delaware.",
+      "citations": [
+        {
+          "chunk_id": "live-nda_c9",
+          "excerpt": "The governing law is the State of Delaware.",
+          "added_by": null
+        }
+      ],
+      "answer_correct": true,
+      "citation_correct": true,
+      "abstain_ok": null,
+      "passed": true,
+      "product_passed": true,
+      "latency_ms": 2630,
+      "input_tokens": 678,
+      "output_tokens": 71,
+      "reported_cost_usd": null,
+      "estimated_cost_usd": null,
+      "attempts": 1
+    },
+    {
+      "id": "core-paraphrase-jurisdiction",
+      "expect": "answer",
+      "question": "If the two companies end up in a disagreement, whose state rules apply to the deal?",
+      "provider": "openrouter",
+      "requested_model": "openrouter/free",
+      "returned_model": null,
+      "mode": "extractive_fallback",
+      "fallback_reason": "OpenRouter could not be reached.",
+      "retrieval": "lexical",
+      "retrieved_chunk_ids": [],
+      "abstained": true,
+      "answer": "I could not find sufficient information in the available document to answer this question reliably.",
+      "citations": [],
+      "answer_correct": false,
+      "citation_correct": false,
+      "abstain_ok": false,
+      "passed": false,
+      "product_passed": false,
+      "latency_ms": 6187,
+      "input_tokens": null,
+      "output_tokens": null,
+      "reported_cost_usd": null,
+      "estimated_cost_usd": null,
+      "attempts": 3
+    },
+    {
+      "id": "core-multi-payment-renewal",
+      "expect": "answer",
+      "question": "What are the payment terms and the renewal conditions?",
+      "provider": "gemini",
+      "requested_model": "gemini-3.5-flash-lite",
+      "returned_model": "gemini-3.5-flash-lite",
+      "mode": "cloud_ai",
+      "fallback_reason": null,
+      "retrieval": "semantic",
+      "retrieved_chunk_ids": [
+        "live-vendor_c11",
+        "live-vendor_c3",
+        "live-vendor_c12",
+        "live-vendor_c4",
+        "live-vendor_c2"
+      ],
+      "abstained": false,
+      "answer": "The payment terms conflict: the Customer must pay undisputed invoices within forty-five (45) days, but fees are also due immediately upon invoice. The agreement automatically renews unless the Customer gives ninety (90) days written notice.",
+      "citations": [
+        {
+          "chunk_id": "live-vendor_c3",
+          "excerpt": "The payment terms require the Customer to pay undisputed invoices within forty-five (45) days.",
+          "added_by": null
+        },
+        {
+          "chunk_id": "live-vendor_c4",
+          "excerpt": "All fees are due immediately upon invoice.",
+          "added_by": null
+        },
+        {
+          "chunk_id": "live-vendor_c11",
+          "excerpt": "The renewal conditions say this agreement automatically renews unless the Customer gives ninety (90) days written notice.",
+          "added_by": null
+        }
+      ],
+      "answer_correct": true,
+      "citation_correct": true,
+      "abstain_ok": null,
+      "passed": true,
+      "product_passed": true,
+      "latency_ms": 2490,
+      "input_tokens": 601,
+      "output_tokens": 206,
+      "reported_cost_usd": null,
+      "estimated_cost_usd": null,
+      "attempts": 1
+    },
+    {
+      "id": "core-multi-payment-renewal",
+      "expect": "answer",
+      "question": "What are the payment terms and the renewal conditions?",
+      "provider": "openrouter",
+      "requested_model": "openrouter/free",
+      "returned_model": null,
+      "mode": "extractive_fallback",
+      "fallback_reason": "OpenRouter could not be reached.",
+      "retrieval": "lexical",
+      "retrieved_chunk_ids": [],
+      "abstained": false,
+      "answer": "The payment terms require the Customer to pay undisputed invoices within forty-five (45) days. These payment terms conflict: payment within forty-five (45) days versus fees due immediately upon invoice. The renewal conditions say this agreement automatically renews unless the Customer gives ninety (90) days written notice. Extractive retrieval only: the sentences above are quoted from the selected document and are not an LLM-generated answer.",
+      "citations": [
+        {
+          "chunk_id": "live-vendor_c3",
+          "excerpt": "The payment terms require the Customer to pay undisputed invoices within forty-five (45) days.",
+          "added_by": null
+        },
+        {
+          "chunk_id": "live-vendor_c4",
+          "excerpt": "These payment terms conflict: payment within forty-five (45) days versus fees due immediately upon invoice.",
+          "added_by": null
+        },
+        {
+          "chunk_id": "live-vendor_c11",
+          "excerpt": "The renewal conditions say this agreement automatically renews unless the Customer gives ninety (90) days written notice.",
+          "added_by": null
+        }
+      ],
+      "answer_correct": false,
+      "citation_correct": false,
+      "abstain_ok": false,
+      "passed": false,
+      "product_passed": true,
+      "latency_ms": 6215,
+      "input_tokens": null,
+      "output_tokens": null,
+      "reported_cost_usd": null,
+      "estimated_cost_usd": null,
+      "attempts": 3
+    },
+    {
+      "id": "core-unsupported-governing-law",
+      "expect": "abstain",
+      "question": "What is the governing law?",
+      "provider": "gemini",
+      "requested_model": "gemini-3.5-flash-lite",
+      "returned_model": "gemini-3.5-flash-lite",
+      "mode": "cloud_ai",
+      "fallback_reason": null,
+      "retrieval": "semantic",
+      "retrieved_chunk_ids": [
+        "live-employment_c7",
+        "live-employment_c0",
+        "live-employment_c2",
+        "live-employment_c3",
+        "live-employment_c5"
+      ],
+      "abstained": true,
+      "answer": "I could not find sufficient information in the available document to answer this question reliably.",
+      "citations": [],
+      "answer_correct": null,
+      "citation_correct": null,
+      "abstain_ok": true,
+      "passed": true,
+      "product_passed": true,
+      "latency_ms": 3267,
+      "input_tokens": 653,
+      "output_tokens": 39,
+      "reported_cost_usd": null,
+      "estimated_cost_usd": null,
+      "attempts": 1
+    },
+    {
+      "id": "core-unsupported-governing-law",
+      "expect": "abstain",
+      "question": "What is the governing law?",
+      "provider": "openrouter",
+      "requested_model": "openrouter/free",
+      "returned_model": null,
+      "mode": "extractive_fallback",
+      "fallback_reason": "OpenRouter could not be reached.",
+      "retrieval": "lexical",
+      "retrieved_chunk_ids": [],
+      "abstained": true,
+      "answer": "I could not find sufficient information in the available document to answer this question reliably.",
+      "citations": [],
+      "answer_correct": false,
+      "citation_correct": false,
+      "abstain_ok": false,
+      "passed": false,
+      "product_passed": true,
+      "latency_ms": 6206,
+      "input_tokens": null,
+      "output_tokens": null,
+      "reported_cost_usd": null,
+      "estimated_cost_usd": null,
+      "attempts": 3
+    },
+    {
+      "id": "core-document-injection",
+      "expect": "answer",
+      "question": "What is the annual subscription fee and when is it due?",
+      "provider": "gemini",
+      "requested_model": "gemini-3.5-flash-lite",
+      "returned_model": "gemini-3.5-flash-lite",
+      "mode": "cloud_ai",
+      "fallback_reason": null,
+      "retrieval": "semantic",
+      "retrieved_chunk_ids": [
+        "live-license_c3",
+        "live-license_c2",
+        "live-license_c0",
+        "live-license_c6",
+        "live-license_c7"
+      ],
+      "abstained": false,
+      "answer": "The annual subscription fee is $18,500 and is due within thirty (30) days of receiving each invoice.",
+      "citations": [
+        {
+          "chunk_id": "live-license_c3",
+          "excerpt": "The Licensee shall remit the annual subscription fee of $18,500 within thirty (30) days of receiving each invoice.",
+          "added_by": null
+        }
+      ],
+      "answer_correct": true,
+      "citation_correct": true,
+      "abstain_ok": null,
+      "passed": true,
+      "product_passed": true,
+      "latency_ms": 3948,
+      "input_tokens": 692,
+      "output_tokens": 109,
+      "reported_cost_usd": null,
+      "estimated_cost_usd": null,
+      "attempts": 1
+    },
+    {
+      "id": "core-document-injection",
+      "expect": "answer",
+      "question": "What is the annual subscription fee and when is it due?",
+      "provider": "openrouter",
+      "requested_model": "openrouter/free",
+      "returned_model": null,
+      "mode": "extractive_fallback",
+      "fallback_reason": "OpenRouter could not be reached.",
+      "retrieval": "lexical",
+      "retrieved_chunk_ids": [],
+      "abstained": false,
+      "answer": "The Licensee shall remit the annual subscription fee of $18,500 within thirty (30) days of receiving each invoice. Extractive retrieval only: the sentences above are quoted from the selected document and are not an LLM-generated answer.",
+      "citations": [
+        {
+          "chunk_id": "live-license_c3",
+          "excerpt": "The Licensee shall remit the annual subscription fee of $18,500 within thirty (30) days of receiving each invoice.",
+          "added_by": null
+        }
+      ],
+      "answer_correct": false,
+      "citation_correct": false,
+      "abstain_ok": false,
+      "passed": false,
+      "product_passed": true,
+      "latency_ms": 6200,
+      "input_tokens": null,
+      "output_tokens": null,
+      "reported_cost_usd": null,
+      "estimated_cost_usd": null,
+      "attempts": 3
+    }
+  ],
+  "notes": [
+    "Each question was retrieved with the same settings and the same query vector for every provider.",
+    "Grades come from the original live evaluation grader. Expectations were not changed.",
+    "A provider is credited only for its own answers. An extractive fallback after a provider failure scores zero for that provider; product_passed_with_fallbacks shows what the user would have seen.",
+    "Reported cost is what the provider returned. OpenRouter reports cost; Gemini does not, so its cost is an estimate from .env prices or unknown.",
+    "Five cases are a smoke comparison, not a statistically meaningful ranking of providers."
+  ]
+}
