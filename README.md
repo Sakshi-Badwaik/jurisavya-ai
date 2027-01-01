@@ -2,13 +2,15 @@
 
 **Legal Intelligence. Delivered with Clarity.**
 
-Jurisavya AI is an evidence-backed contract review workspace, built as an AI product management portfolio project. It answers questions about a contract, extracts key provisions, and flags potential risks, and every result either quotes the contract or says that nothing was found. It runs fully offline without an API key, and can use Google Gemini or OpenRouter when you choose to.
+Jurisavya AI is an evidence-backed contract review workspace, built as an AI product management portfolio project. It answers questions about a contract, extracts key provisions, and flags potential risks. Every document result either quotes the contract or says that nothing was found. It runs fully offline without an API key. You can also connect Google Gemini, OpenRouter, or another provider with your own key.
 
-> **Live demo:** [jurisavya-ai.vercel.app](https://jurisavya-ai.vercel.app/) (verified 1 Jan 2027). The public demo is extractive and rule-based only: no AI model is called, and uploads are off. Cloud AI and semantic RAG run in the local version.
+> **Live demo:** [jurisavya-ai.vercel.app](https://jurisavya-ai.vercel.app/) (checked 1 Jan 2027). The public site is the hosted workspace. Operator AI is off. Answers stay extractive until a visitor connects their own key. An uploaded contract is held in the browser and is not stored on the server. Semantic retrieval is available in the local app.
+
+> **Portfolio pitch:** [Jurisavya_AI_Pitch.pptx](Jurisavya_AI_Pitch.pptx). This page describes the workspace that is running now.
 
 > **Not legal advice.** Jurisavya AI provides AI-assisted document analysis and legal information. It is not a substitute for advice from a qualified legal professional. All findings should be independently reviewed. Every document in this repository is fictional.
 
-![Overview](docs/screenshots/overview-desktop.png)
+![Overview](docs/screenshots/v11-overview.png)
 
 ## Why it exists
 
@@ -24,23 +26,20 @@ Jurisavya AI explores a different product bet: **show the quote or abstain.** An
 
 | Area | What you get |
 | --- | --- |
-| Legal Copilot | Questions about one selected contract. Answers quote the contract with page, section, and paragraph references, or say "Insufficient evidence". Each answer is labeled Semantic RAG, Lexical RAG + cloud generation, Extractive, Extractive fallback, or Guardrail. |
-| Document Library | Upload PDF, DOCX, or TXT (local only), duplicate detection, preview, semantic index status, delete with confirmation. |
+| Legal Copilot | **Talk to Document** answers one selected contract and quotes it, with page, section, and paragraph references, or says "Insufficient evidence". Each answer is labeled Semantic RAG, Lexical RAG + cloud generation, Extractive, Extractive fallback, or Guardrail. **Talk to Agent** asks the connected model a general legal question. It does not send the document, carries no citations, and is labeled general information. |
+| Document Library | PDF, DOCX, or TXT, up to 4 MB. Scanned PDFs are not supported. Local mode stores uploads in SQLite. The hosted demo parses the file for this browser and does not write it to the server. Search and preview work for bundled examples and browser-held uploads. A browser-held upload can be removed from this browser. |
 | Contract Intelligence | 17 provisions (parties, dates, payment, termination, liability, indemnification, IP, governing law, disputes, renewal, and more), each "Provision detected", "Provision not detected", or "Uncertain — requires review", with the supporting excerpt. |
 | Risk Intelligence | Potential risks prioritized High, Medium, or Low as a review priority, never a legal verdict. Conflicts quote both clauses. Drafting notes are listed separately and never used as evidence. |
-| AI Model Studio | Local only. Choose Gemini or OpenRouter, bring your own key for one browser tab, discover free models, test the connection, activate or disconnect. |
-| AI Analytics | Cloud requests, fallbacks by cause, latency percentiles, tokens, and estimated, provider-reported, and billed cost kept apart. Unknown cost stays "Unknown". |
-| Model Benchmarking | Saved evaluation results by dataset: historical live, offline, mocked, replay, and human-reviewed (none yet). OpenRouter reads "Not measured — network restricted", never 0%. |
+| AI Settings | Google Gemini, OpenRouter, OpenAI, Anthropic Claude, Groq, DeepSeek, Mistral, Together, xAI Grok, Cerebras, and Hugging Face. Bring your own key for one browser tab, list models, test the connection, connect, or disconnect. Optional browser memory keeps conversations and parsed documents on this device. API keys are never saved. |
 | Responsible AI | The limits of each mode, stated in the product. |
 
 <table>
 <tr>
-<td><img src="docs/screenshots/copilot-desktop.png" alt="Legal Copilot with expandable citations" width="100%"></td>
-<td><img src="docs/screenshots/risk-desktop.png" alt="Risk Intelligence with quoted evidence" width="100%"></td>
+<td><img src="docs/screenshots/v11-talk-to-agent.png" alt="Talk to Agent labeled as general legal information" width="100%"></td>
+<td><img src="docs/screenshots/v11-library-upload.png" alt="Document Library with a browser-held upload" width="100%"></td>
 </tr>
 <tr>
-<td><img src="docs/screenshots/benchmarks-desktop.png" alt="Model Benchmarking grouped by dataset" width="100%"></td>
-<td><img src="docs/screenshots/copilot-mobile.png" alt="Legal Copilot on a phone" width="60%"></td>
+<td colspan="2"><img src="docs/screenshots/v11-copilot-mobile.png" alt="Talk to Document on a phone" width="40%"></td>
 </tr>
 </table>
 
@@ -56,14 +55,12 @@ flowchart LR
   api[FastAPI routes]
   services[Parsing, retrieval, citation checks, rule engines]
   sqlite[(SQLite: local mode)]
-  samples[Bundled synthetic contracts: hosted mode]
-  gemini[Google Gemini: optional]
-  openrouter[OpenRouter: optional, local only]
+  samples[Bundled synthetic contracts]
+  providers[Gemini, OpenRouter, and other providers: optional]
   browser --> api --> services
   services --> sqlite
   services --> samples
-  services -. consent and key required .-> gemini
-  services -. consent and key required .-> openrouter
+  services -. consent and a visitor or local key .-> providers
 ```
 
 ### RAG pipeline
@@ -83,13 +80,14 @@ flowchart LR
 - **Bring your own key:** a key entered in AI Settings stays in that browser tab's memory and is sent in a header with each AI request after explicit consent. It is never written to the database, logs, IndexedDB, localStorage, sessionStorage, or URLs. Reloading the page asks for the key again. Hosted mode always uses the visitor's key and never an operator key.
 - **Failure recovery:** network restrictions, TLS interception, outages, rejected keys, rate limits, and quota errors are named, classified as connection, quality, or policy failures, and offered three recovery actions: change provider, test connection, or continue in extractive mode. TLS verification is never disabled.
 
-### Copilot modes (v1.1)
+### Copilot modes
 
-Legal Copilot has three modes, chosen per browser tab:
+Legal Copilot has two conversations in the current screen, chosen per browser tab:
 
-- **Document intelligence:** answers about the selected contract, with retrieval, verified citations, and abstention. Unchanged from v1.0.0.
-- **General legal knowledge:** the connected model explains a legal concept or term, such as "What is litigation?". The answer is labeled "General legal information. Not derived from your selected contract. Not legal advice." It has no citations. An answer that names a statute, case, or citation, states a legal time limit, amount, or percentage, or tells the reader what to do is withheld, because none of that can be verified here. Without a connected provider, the mode says so and does not answer.
-- **Extractive document review:** quotes the contract with no model and no key.
+- **Talk to Document:** answers about the selected contract, with retrieval, verified citations, and abstention. With no connected provider, the answer is an extractive quote and no model is called.
+- **Talk to Agent:** the connected model explains a legal concept or term, such as "What is indemnification?". The answer is labeled "General legal information. Not derived from your documents. Not legal advice." It has no citations, and the document is not sent. An answer that names a statute, case, or citation, states a legal time limit, amount, or percentage, or tells the reader what to do is withheld, because none of that can be verified here. Without a connected provider, the mode says so and does not answer.
+
+The composer can switch among providers already connected in that tab. Gemini is the default. OpenRouter stays in free-only mode. Other providers can charge the account that owns the key. Jurisavya AI does not pay those charges.
 
 ### Local and hosted modes
 
@@ -142,9 +140,9 @@ That run made 53 calls with 0 errors, used about 33,000 tokens, and had a 2.1 s 
 | Held-out split, Phase 5 dataset (measured once, not rerun) | 11/19, extractive |
 | Original dataset, extractive baseline today | 14/25 |
 | Replay of recorded live answers through the current verifier | 17/17 |
-| Automated tests | v1.0.0: 186 passed (95 offline, 91 mocked provider tests). v1.1 branch: 220 passed, adding 34 hosted BYOK and general-knowledge tests. No network. |
-| Browser acceptance, desktop, mobile, hosted, and hosted BYOK | v1.0.0: 89/89. v1.1 branch: 106/106 |
-| Hosted smoke test from a read-only Vercel-like bundle | v1.0.0: 27/27. v1.1 branch: 28/28 |
+| Automated tests | v1.0.0: 186 passed (95 offline, 91 mocked provider tests). Current branch: 220 passed, adding hosted bring-your-own-key and general-knowledge tests. No network. |
+| Browser acceptance, desktop, mobile, hosted, and hosted bring-your-own-key | v1.0.0: 89/89. Current branch: 106/106 |
+| Hosted smoke test from a read-only Vercel-like bundle | v1.0.0: 27/27. Current branch: 28/28 |
 
 Method, caveats, and every saved report: [docs/EVALUATION.md](docs/EVALUATION.md).
 
@@ -178,7 +176,7 @@ OPENROUTER_API_KEY=your-openrouter-key
 OPENROUTER_FREE_ONLY=true
 ```
 
-Or leave `.env` alone and use **AI Model Studio** with your own key for one browser tab. Cost figures appear only if you add per-million prices after checking the provider's current price card.
+Or leave `.env` alone and use **AI Settings** with your own key for one browser tab. Cost figures appear only if you add per-million prices after checking the provider's current price card.
 
 ### Tests and checks
 
@@ -195,9 +193,9 @@ Live evaluations never run automatically. They need keys, explicit approval, and
 
 The public demo targets Vercel's native FastAPI support: `app.py` exposes `app`, `.python-version` is 3.14, and `vercel.json` only trims tests, docs, and scripts from the function bundle. Environment: `APP_MODE=hosted`, `AI_ENABLED=false`, no API keys, no database. Step-by-step runbook: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
-The production deployment at [jurisavya-ai.vercel.app](https://jurisavya-ai.vercel.app/) passed the post-deployment smoke tests on 1 Jan 2027. It reports hosted mode with AI off, refuses Studio, upload, delete, and index requests with 403 even when fake key and consent headers are sent, serves the security headers on pages and assets, and shows no browser console errors. Its API responses, page, and static assets match a local hosted-mode run of the same commit.
+Checked on 1 Jan 2027, the live site at [jurisavya-ai.vercel.app](https://jurisavya-ai.vercel.app/) is this hosted workspace. `GET /api/health` reports hosted mode, operator AI off, bring-your-own-key on, and no access gate. `GET /api/config` reports AI Settings on, temporary browser-held documents on, disk uploads off, semantic retrieval off, and extractive answers until a visitor connects a key. Operator keys are not loaded. Disk upload, deletion, and indexing stay refused. There is no access code.
 
-v1.2 opens the hosted workspace without an access code. Bring-your-own-key is the public path. Operator keys stay disabled. The live site keeps its previous deployment until a preview is approved.
+An earlier check the same day described the v1.0.0 deployment, which kept AI Settings and uploads off. That description does not match the site now.
 
 ## Limitations
 
@@ -218,6 +216,7 @@ Next: a fresh held-out set written by someone other than the rule author, human 
 
 | Document | What it covers |
 | --- | --- |
+| [Portfolio pitch](Jurisavya_AI_Pitch.pptx) | Ten-slide portfolio presentation |
 | [Portfolio case study](docs/PORTFOLIO_CASE_STUDY.md) | The product story, decisions, results, and lessons |
 | [Product requirements](docs/PRD.md) | Personas, JTBD, requirements, acceptance criteria, metrics |
 | [Business case](docs/BUSINESS_CASE.md) | Positioning and monetization hypotheses, unit economics |
