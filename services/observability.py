@@ -45,6 +45,9 @@ def estimate_event_cost(settings, event: dict) -> float | None:
     if event.get("provider") == "openrouter":
         # OpenRouter reports the charge for each request. Configured Gemini prices do not apply.
         return event.get("provider_cost_usd")
+    if event.get("provider") not in (None, "gemini"):
+        # Other providers do not use the Gemini price card. Unknown cost stays unknown.
+        return None
     if operation.startswith("embed"):
         if settings.embed_usd_per_million is None or event.get("input_tokens") is None:
             return None

@@ -309,6 +309,8 @@ td .row { flex-wrap: nowrap; }
 .explain { font-size: var(--text-sm); color: var(--muted); }
 .composer { border-top: 1px solid var(--line); padding-top: var(--space-3); display: grid; gap: var(--space-2); }
 .composer-bar { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
+.composer-models { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; min-width: 0; }
+.composer-models select { max-width: 11rem; }
 .failure { border: 1px solid #fed7aa; background: #fff7ed; border-radius: var(--radius); padding: var(--space-3); margin: var(--space-2) 0; font-size: var(--text-sm); }
 .failure.policy { border-color: #fecaca; background: #fef2f2; }
 .failure .failure-title { font-weight: 600; margin-bottom: 4px; }
@@ -435,6 +437,8 @@ dialog::backdrop { background: rgba(15, 23, 42, 0.55); }
   .topbar { flex-wrap: wrap; row-gap: var(--space-2); }
   .topbar-actions { flex-basis: 100%; justify-content: space-between; }
   .topbar-actions .mode-pill { max-width: 62vw; }
+  .composer-models { width: 100%; }
+  .composer-models select { flex: 1; max-width: none; min-width: 0; }
   .bench-cards { grid-template-columns: minmax(0, 1fr); }
   .card { padding: var(--space-3) var(--space-4); }
 }

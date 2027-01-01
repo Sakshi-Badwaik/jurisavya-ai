@@ -78,9 +78,9 @@ flowchart LR
 
 ### Multi-provider AI and BYOK
 
-- **Providers:** Gemini (generation and embeddings) and OpenRouter (generation only). Generation and retrieval are configured independently, so OpenRouter can answer over Gemini semantic retrieval or over local lexical retrieval.
-- **Free-only OpenRouter:** only `openrouter/free` and verified `:free` models are allowed; an answer is discarded if OpenRouter reports a charge.
-- **Bring your own key:** a key entered in AI Model Studio stays in that browser tab's memory and is sent in a header with each AI request after explicit consent. It is never written to the database, logs, browser storage, or URLs. Reloading the page forgets it. Locally this is always available; on the hosted demo only when the operator sets `HOSTED_BYOK_ENABLED=true` (v1.1, off by default).
+- **Providers:** Google Gemini, OpenRouter, OpenAI, Anthropic Claude, Groq, DeepSeek, Mistral, Together, xAI Grok, Cerebras, and Hugging Face. Gemini also supplies embeddings for local semantic retrieval. Hosted retrieval stays lexical.
+- **Free-only OpenRouter:** only `openrouter/free` and verified `:free` models are allowed; an answer is discarded if OpenRouter reports a charge. Other providers can charge the account that owns the key.
+- **Bring your own key:** a key entered in AI Settings stays in that browser tab's memory and is sent in a header with each AI request after explicit consent. It is never written to the database, logs, IndexedDB, localStorage, sessionStorage, or URLs. Reloading the page asks for the key again. Hosted mode always uses the visitor's key and never an operator key.
 - **Failure recovery:** network restrictions, TLS interception, outages, rejected keys, rate limits, and quota errors are named, classified as connection, quality, or policy failures, and offered three recovery actions: change provider, test connection, or continue in extractive mode. TLS verification is never disabled.
 
 ### Copilot modes (v1.1)
@@ -95,22 +95,22 @@ Legal Copilot has three modes, chosen per browser tab:
 
 | | Local | Hosted portfolio demo (Vercel) |
 | --- | --- | --- |
-| Documents | Bundled samples and your synthetic uploads | Three bundled synthetic contracts, read-only |
-| Answers | Extractive by default; Gemini or OpenRouter with consent | Extractive and rule-based by default |
-| Cloud AI from `.env` | Available | Off, even if keys are present in the environment |
-| Studio, BYOK, general legal knowledge | Available | Off by default. With `HOSTED_BYOK_ENABLED=true`: the user's own key only, never the operator's; lexical retrieval only; rate limited per connection |
-| Uploads, delete, indexing | Available | Refused with 403 |
+| Documents | Bundled samples and your synthetic uploads | Bundled examples, plus temporary browser-held uploads |
+| Answers | Extractive by default; a connected provider with consent | Extractive until the visitor connects their own key |
+| Cloud AI from `.env` | Available when `AI_ENABLED=true` | Off. Operator keys are not loaded |
+| AI Settings and Talk to Agent | Available | On, visitor key only, lexical retrieval, rate limited per instance |
+| Disk uploads, delete, indexing | Available | Refused with 403. Session parse is not stored on the server |
 | Storage | SQLite in `data/` | Nothing written; activity counters live in the browser tab |
 | Evaluations | Offline runs on demand; live runs from the command line with approval | Saved results only |
 
-Hosted mode turns on when `VERCEL` is set or `APP_MODE=hosted`, and cannot be switched off by request headers or other environment variables. `HOSTED_BYOK_ENABLED=true` is the only switch that lets hosted requests reach a provider, and then only with a key the user sends; uploads, deletion, and indexing stay refused. Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+Hosted mode turns on when `VERCEL` is set or `APP_MODE=hosted`. Visitors can connect their own key. `HOSTED_BYOK_ENABLED`, `WORKSPACE_ACCESS_TOKEN`, and `HOSTED_ADMIN_AI_ENABLED` do not load or unlock operator keys. Disk uploads, deletion, and indexing stay refused. Details: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 ## Responsible AI
 
 - Quote the source or abstain; never invent clauses, statutes, or scores.
 - Severity is a review priority, not a legal conclusion. There is no overall "safety" score.
 - Documents are treated as data: planted instructions aimed at AI systems are skipped and never quoted as evidence.
-- Cloud calls need consent. The hosted demo makes none unless bring-your-own-key is enabled and the user connects their own key.
+- Cloud calls need consent and a key the visitor entered. The hosted demo never uses an operator key.
 - General legal knowledge is labeled as general information, carries no citations, and is withheld if it names authorities, states legal figures, or gives advice.
 - Synthetic documents only. Free tiers may log submitted text.
 
@@ -197,7 +197,7 @@ The public demo targets Vercel's native FastAPI support: `app.py` exposes `app`,
 
 The production deployment at [jurisavya-ai.vercel.app](https://jurisavya-ai.vercel.app/) passed the post-deployment smoke tests on 1 Jan 2027. It reports hosted mode with AI off, refuses Studio, upload, delete, and index requests with 403 even when fake key and consent headers are sent, serves the security headers on pages and assets, and shows no browser console errors. Its API responses, page, and static assets match a local hosted-mode run of the same commit.
 
-v1.1 adds an optional hosted bring-your-own-key mode. It is off unless `HOSTED_BYOK_ENABLED=true` is set in Vercel, and it should stay off until the security requirements in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#hosted-bring-your-own-key-v11) are accepted.
+v1.2 opens the hosted workspace without an access code. Bring-your-own-key is the public path. Operator keys stay disabled. The live site keeps its previous deployment until a preview is approved.
 
 ## Limitations
 
@@ -206,7 +206,7 @@ v1.1 adds an optional hosted bring-your-own-key mode. It is off unless `HOSTED_B
 - OpenRouter quality is unmeasured.
 - Lexical retrieval misses many paraphrases; rules miss clauses worded far from their patterns.
 - No accounts, multi-user workspaces, contract comparison, drafting, OCR, or legal research.
-- The hosted demo forgets everything when the tab closes.
+- Browser memory is optional, stays on this device, and is not synced. API keys are never included. Without it, a refresh forgets uploads and conversations.
 - Hosted bring-your-own-key has no user accounts, and its rate limit is per serverless instance, not distributed. Semantic retrieval is not available when hosted.
 - General legal knowledge is unverified model output. The filters catch named authorities, figures, and advice by pattern, not by meaning, so some errors can pass.
 

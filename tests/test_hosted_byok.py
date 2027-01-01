@@ -72,22 +72,24 @@ def _sent_text(http):
 
 # Flag off: v1.0.0 behavior is unchanged.
 
-def test_flag_defaults_off_and_hosted_stays_locked(tmp_path, monkeypatch):
+def test_public_byok_does_not_depend_on_the_old_flag(tmp_path, monkeypatch):
     monkeypatch.delenv("HOSTED_BYOK_ENABLED", raising=False)
     client, settings = _hosted(monkeypatch, tmp_path, byok="")
     with client:
         http = FakeHTTP(chat=[(200, or_payload(_grounded()))])
         client.app.state.ctx.http = http
-        assert settings.hosted_byok is False and settings.studio_enabled is False
+        assert settings.hosted_byok is True and settings.studio_enabled is True
+        assert settings.gemini_api_key == "" and settings.openrouter_api_key == "" and settings.hosted_admin_ai is False
         config = client.get("/api/config").json()
-        assert config["hosted_byok"] is False and config["studio_enabled"] is False
-        assert config["copilot_modes"] == ["extractive"]
-        assert client.post("/api/ai/test", headers=studio()).status_code == 403
-        answer = _ask(client, studio()).json()
-        assert answer["mode_label"] == "extractive" and answer["cloud_used"] is False
-        knowledge = _know(client, studio()).json()
-        assert knowledge["mode_label"] == "knowledge_unavailable" and knowledge["cloud_used"] is False
+        assert config["hosted_byok"] is True and config["studio_enabled"] is True and config["session_documents"] is True
+        assert config["uploads_enabled"] is False and config["ai_enabled"] is False
+        assert config["copilot_modes"] == ["document", "knowledge", "extractive"]
+        assert client.post("/api/ai/test", headers=studio(key=None)).status_code == 400
         assert http.calls == []
+        tested = client.post("/api/ai/test", headers=studio())
+        assert tested.status_code == 200, tested.text
+        assert http.calls[0]["headers"]["Authorization"] == f"Bearer {USER_KEY}"
+        assert ADMIN_OR_KEY not in tested.text
 
 
 def test_flag_is_ignored_in_local_mode(local_settings, monkeypatch):

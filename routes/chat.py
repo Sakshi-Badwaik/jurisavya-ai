@@ -14,15 +14,16 @@ from services.retrieval import lexical_answer
 router = APIRouter(prefix="/api", tags=["chat"])
 
 
+class Turn(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=4000)
+
+
 class ChatRequest(BaseModel):
     question: str = Field(min_length=1, max_length=4000)
     document_id: str
     conversation_id: str | None = None
-
-
-class Turn(BaseModel):
-    role: Literal["user", "assistant"]
-    content: str = Field(min_length=1, max_length=4000)
+    history: list[Turn] = Field(default_factory=list, max_length=MAX_HISTORY_TURNS)
 
 
 class KnowledgeRequest(BaseModel):
@@ -40,7 +41,14 @@ class SearchRequest(BaseModel):
 
 @router.post("/chat")
 def chat(body: ChatRequest, ctx=Depends(get_ctx), route=Depends(get_route)):
-    return ask(ctx, body.question, body.document_id, body.conversation_id, route=route)
+    return ask(
+        ctx,
+        body.question,
+        body.document_id,
+        body.conversation_id,
+        route=route,
+        history=[turn.model_dump() for turn in body.history],
+    )
 
 
 @router.post("/knowledge")

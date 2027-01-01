@@ -48,7 +48,6 @@
         <div class="topbar-actions">
           <span class="mode-pill" id="mode-pill">Loading</span>
           <button type="button" class="btn btn-ghost btn-sm" id="guide-button">Guide</button>
-          <button type="button" class="btn btn-ghost btn-sm" id="reset-demo">Clear Workspace</button>
         </div>
       </header>
       <div class="walkthrough hidden" id="walkthrough" role="region" aria-label="Guided tour" aria-live="polite"></div>
@@ -63,7 +62,6 @@
               <p class="eyebrow eyebrow-gold">Welcome to {{ app_name }}</p>
               <h3 class="hero-title">Contract intelligence and a legal AI copilot</h3>
               <p class="hero-text">Upload a contract, talk to it, extract key provisions, and review potential risks with quoted evidence. Or talk directly to a connected AI model about general legal concepts.</p>
-              <p class="hero-mode">Current mode: <strong id="overview-mode">Loading</strong></p>
             </div>
           </div>
 
@@ -76,7 +74,7 @@
               <li><strong>Add a document.</strong> Upload a PDF, DOCX, or TXT contract, or use a bundled example.</li>
               <li><strong>Talk to the document.</strong> Legal Copilot answers from the document and cites the exact text.</li>
               <li><strong>Review the contract.</strong> Contract Intelligence and Risk Intelligence quote every finding.</li>
-              <li><strong>Connect an AI provider.</strong> Gemini or OpenRouter in AI Settings enables Talk to Agent and AI-written answers.</li>
+              <li><strong>Connect an AI provider.</strong> Gemini is the default. OpenRouter stays in free-only mode. Other providers can charge the account that owns the key.</li>
               <li><strong>Keep a person in the loop.</strong> Results are review aids, not legal advice.</li>
             </ol>
             <div class="row">
@@ -137,16 +135,28 @@
           <div class="card chat-panel">
             <div class="card-head">
               <h3>Conversation</h3>
-              <button type="button" class="btn btn-ghost btn-sm" id="clear-chat">Clear conversation</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="clear-chat">Delete conversation</button>
             </div>
             <div class="chat-log" id="chat-log" aria-live="polite"></div>
             <form id="chat-form" class="composer">
               <label class="sr-only" for="question" id="question-label">Question about the selected document</label>
               <textarea id="question" name="question" required maxlength="4000" rows="3"></textarea>
               <div class="composer-bar">
-                <span class="muted small">Press Ctrl+Enter or ⌘+Enter to send.</span>
+                <div class="composer-models" id="composer-models">
+                  <label>
+                    <span class="sr-only">Provider</span>
+                    <select id="composer-provider"></select>
+                  </label>
+                  <label>
+                    <span class="sr-only">Model</span>
+                    <select id="composer-model"></select>
+                  </label>
+                  <button type="button" class="btn btn-secondary btn-sm" id="composer-connect">Connect AI</button>
+                </div>
+                <span class="muted small" id="composer-hint">Press Ctrl+Enter or ⌘+Enter to send.</span>
                 <button class="btn btn-primary" type="submit" id="ask-button">Send</button>
               </div>
+              <p class="muted small" id="composer-charge"></p>
             </form>
           </div>
         </section>
@@ -247,21 +257,16 @@
 
         <!-- AI Settings -->
         <section class="screen" id="studio" data-title="AI Settings" data-group="AI">
-          <p class="lead" id="studio-lead">Choose which AI provider and model power Talk to Agent, Talk to Document, and contract review in this browser tab. Nothing is sent until you tick consent and press a button.</p>
-          <form class="card stack hidden" id="access-card" autocomplete="off">
-            <div class="card-head">
-              <h3>Workspace access</h3>
-              <span id="access-badge"></span>
+          <p class="lead" id="studio-lead">Choose which AI provider and model power Talk to Agent, Talk to Document, and contract review in this browser tab. Nothing is sent until you tick consent and press a button. Gemini is selected by default. OpenRouter free-only mode stays on. Other providers can charge the account that owns the API key.</p>
+          <div class="card stack" id="memory-card">
+            <h3>Browser memory</h3>
+            <p class="small" id="memory-text">Conversations, uploaded documents, the selected document, and your provider preference can be saved in this browser after you allow it. The memory is on this device only and is not synced to a cloud account. Do not save confidential legal documents here. API keys are never saved.</p>
+            <div class="row">
+              <button type="button" class="btn btn-secondary btn-sm" id="memory-save">Save on this device</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="memory-off">Don't save</button>
+              <button type="button" class="btn btn-danger btn-sm" id="memory-wipe">Remove saved browser data</button>
             </div>
-            <p class="small muted" id="access-text"></p>
-            <div class="row" id="access-controls">
-              <label class="grow"><span class="sr-only">Workspace access code</span>
-                <input id="access-code" type="password" autocomplete="off" spellcheck="false" autocapitalize="off" maxlength="256" placeholder="Workspace access code">
-              </label>
-              <button type="submit" class="btn btn-primary" id="access-unlock">Unlock</button>
-              <button type="button" class="btn btn-ghost hidden" id="access-lock">Lock</button>
-            </div>
-          </form>
+          </div>
           <p class="card notice hidden" id="studio-hosted-note" role="note"></p>
           <div class="provider-grid" id="provider-status"></div>
           <div class="studio-grid" id="studio-body">
@@ -271,6 +276,15 @@
                 <select id="studio-provider">
                   <option value="gemini">Google Gemini</option>
                   <option value="openrouter">OpenRouter</option>
+                  <option value="openai">OpenAI</option>
+                  <option value="anthropic">Anthropic Claude</option>
+                  <option value="groq">Groq</option>
+                  <option value="deepseek">DeepSeek</option>
+                  <option value="mistral">Mistral AI</option>
+                  <option value="together">Together AI</option>
+                  <option value="xai">xAI Grok</option>
+                  <option value="cerebras">Cerebras</option>
+                  <option value="huggingface">Hugging Face</option>
                 </select>
               </label>
               <fieldset>
@@ -345,11 +359,11 @@
             </article>
             <article class="card">
               <h3>Provider data sharing</h3>
-              <p>With cloud AI, the question and retrieved passages are sent to Google or to OpenRouter and the model host it chooses. Free tiers may log or use submitted text. Do not upload confidential or privileged documents.</p>
+              <p>With cloud AI, the question and retrieved passages are sent to the provider you connect. Free tiers may log or use submitted text. OpenRouter free-only mode is on by default. Other providers can charge the account that owns the API key. Do not upload confidential or privileged documents.</p>
             </article>
             <article class="card">
               <h3>Temporary credentials and documents</h3>
-              <p>A key entered in AI Settings stays in this tab's memory and is sent only with that tab's AI requests. It is never stored in the database, logs, browser storage, or URLs. In the hosted workspace, uploaded documents are not stored on the server and live only in this tab. Refreshing the page forgets both.</p>
+              <p>A key entered in AI Settings stays in this tab's memory and is sent only with that tab's AI requests. It is never stored in the database, logs, IndexedDB, localStorage, sessionStorage, or URLs. Refreshing the page forgets the key. Uploaded documents are not stored on the server. If you allow browser memory, conversations and parsed documents stay in this browser only. That memory is device-specific, is not synced to the cloud, and should not hold confidential legal documents.</p>
             </article>
             <article class="card">
               <h3>Human legal oversight</h3>

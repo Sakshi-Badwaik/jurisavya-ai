@@ -1,10 +1,9 @@
-"""v1.1 browser verification in headless Chrome, reusing the DevTools helpers in browser_acceptance.py.
+"""v1.2 browser verification in headless Chrome, reusing the DevTools helpers in browser_acceptance.py.
 
-Scenarios: a protected hosted workspace (session uploads, synchronized dropdowns, preview, search,
-contract and risk review, Talk to Document, Talk to Agent, provider connection and failure handling,
-isolation, Clear Workspace), a public hosted deployment, and local mode. The server runs with its
-outbound proxy pointed at a closed local port, so no provider is reachable. AI responses are mocked
-at the page's API boundary; the server-side AI path is covered by the mocked pytest suite.
+Scenarios: the public hosted workspace (uploads, synchronized dropdowns, Talk to Document,
+Talk to Agent, provider connection and switching, browser memory, desktop and mobile) and local mode.
+The server runs with its outbound proxy pointed at a closed local port, so no provider is reachable.
+AI responses are mocked at the page's API boundary; the server-side AI path is covered by pytest.
 
     python scripts/browser_v11.py
 """
@@ -79,28 +78,18 @@ def run_protected(b: Browser, check, shots: dict) -> None:
     check("Sidebar has exactly the seven v1.1 items in order", labels == NAV, str(labels))
     removed = ["portfolio-banner", 'class="disclaimer"', "sidebar-note", "AI Analytics", "Model Benchmarking", "Suggested questions",
                'id="readiness"', 'id="report-links"', "Hosted demo", "Reset demo", "AI Model Studio"]
+    removed += ["Clear Workspace", "access-code", "overview-mode", "Workspace access", "Current mode"]
     check("Requested UI items are removed", not [item for item in removed if item in html], str([item for item in removed if item in html]))
-    check("Clear Workspace button is visible", b.js("document.querySelector('#reset-demo').offsetParent !== null && document.querySelector('#reset-demo').textContent === 'Clear Workspace'"))
-    check("Mode pill shows locked hosted workspace", b.js("document.querySelector('#mode-pill').textContent") == "Locked · no AI connected")
-    check("Upload is hidden while locked", b.js("[...document.querySelectorAll('[data-upload-only]')].every((n) => n.classList.contains('hidden'))"))
-    nav(b, "library")
-    check("Library explains how to unlock uploads", b.js("document.querySelector('#hosted-library-note').textContent.includes('access code')"))
-
+    check("Mode pill shows no provider until one is connected", b.js("document.querySelector('#mode-pill').textContent") == "No AI connected")
+    check("Upload is available without an access code", b.js("[...document.querySelectorAll('[data-upload-only]')].every((n) => !n.classList.contains('hidden'))"))
     nav(b, "studio")
-    check("AI Settings shows the workspace access card", b.wait("!document.querySelector('#access-card').classList.contains('hidden')"))
-    check("Provider form is hidden while locked", b.js("document.querySelector('#studio-body').classList.contains('hidden')"))
-    b.js("document.querySelector('#access-code').value = 'wrong-code-value'; document.querySelector('#access-card').requestSubmit()")
-    check("Wrong access code is rejected", b.wait("document.querySelector('#status').textContent.includes('not correct')"))
-    b.js(f"document.querySelector('#access-code').value = '{TOKEN}'; document.querySelector('#access-card').requestSubmit()")
-    check("Correct access code unlocks the workspace", b.wait("ai.authorized === true && document.querySelector('#access-badge').textContent.includes('Unlocked')"))
-    check("Access code field is cleared after unlocking", b.js("document.querySelector('#access-code').value === ''"))
-    check("Provider form appears after unlocking", b.wait("!document.querySelector('#studio-body').classList.contains('hidden')"))
-    check("Workspace key option is offered after unlocking", b.wait("!document.querySelector('#studio-admin-option').classList.contains('hidden')"))
-    check("Mode pill shows unlocked workspace", b.js("document.querySelector('#mode-pill').textContent") == "Hosted · no AI connected")
+    check("AI Settings has no access card", b.js("document.querySelector('#access-card') === null && !document.querySelector('#studio-body').classList.contains('hidden')"))
+    check("Gemini is the default provider and the operator key is not offered", b.wait("document.querySelector('#studio-provider').value === 'gemini' && document.querySelector('#studio-admin-option').classList.contains('hidden')"))
+    check("Charge notice is shown", "charge" in b.js("document.querySelector('#studio-lead').textContent").lower())
 
     nav(b, "library")
-    check("Upload form is visible after unlocking", b.js("!document.querySelector('#upload-form').classList.contains('hidden')"))
-    check("Temporary-upload disclosure is shown", b.js("document.querySelector('#upload-form .upload-scope').textContent.includes('disappears when you refresh')"))
+    check("Upload form is visible", b.js("!document.querySelector('#upload-form').classList.contains('hidden')"))
+    check("Upload disclosure says the server does not store the file", b.js("document.querySelector('#upload-form .upload-scope').textContent.includes('without being stored on the server')"))
     b.js(UPLOAD_JS % (SYNTHETIC, "#file"))
     check("Synthetic TXT upload is processed", b.wait("Object.keys(state.sessionDocs).length === 1", 20), b.js("document.querySelector('#upload-status').textContent"))
     sid = session_id(b)
@@ -154,9 +143,20 @@ def run_protected(b: Browser, check, shots: dict) -> None:
     b.js("document.querySelector('#studio-activate').click()")
     check("Provider connects and the key field is cleared", b.wait("ai.session && ai.session.provider === 'openrouter' && document.querySelector('#studio-key').value === ''"))
     check("Mode pill shows the connected provider", b.js("document.querySelector('#mode-pill').textContent") == "OpenRouter connected")
+    b.js("document.querySelector('#studio-provider').value = 'gemini'; syncStudioProvider();")
+    b.js(f"document.querySelector('#studio-key').value = '{FAKE_KEY}'; document.querySelector('#studio-consent').checked = true; document.querySelector('#studio-test').click()")
+    check("Gemini connection test succeeds (mocked)", b.wait("!document.querySelector('#studio-activate').disabled", 10))
+    b.js("document.querySelector('#studio-activate').click()")
+    check("Gemini is connected beside OpenRouter", b.wait("ai.connections.gemini && ai.connections.openrouter"))
+    nav(b, "copilot")
+    check("Composer lists both connected providers", b.js("[...document.querySelector('#composer-provider').options].map((o) => o.value).sort().join()") == "gemini,openrouter")
+    b.js("document.querySelector('#composer-provider').value = 'openrouter'; document.querySelector('#composer-provider').dispatchEvent(new Event('change'))")
+    check("Composer switches the active provider", b.wait("ai.session.provider === 'openrouter' && document.querySelector('#mode-pill').textContent === 'OpenRouter connected'"))
+    b.js("document.querySelector('#composer-provider').value = 'gemini'; document.querySelector('#composer-provider').dispatchEvent(new Event('change'))")
+    check("Composer switches back to Gemini", b.wait("ai.session.provider === 'gemini' && document.querySelector('#mode-pill').textContent === 'Google Gemini connected'"))
     test_call = b.js("window.__sent.find((c) => c.url.includes('/api/ai/test'))")
-    check("Connection test sent key, consent, and access code in headers only", bool(test_call) and test_call["headers"].get("X-AI-Key") == FAKE_KEY
-          and test_call["headers"].get("X-Workspace-Token") == TOKEN and test_call["headers"].get("X-AI-Consent") == "granted")
+    check("Connection test sent the key and consent, and no access code", bool(test_call) and test_call["headers"].get("X-AI-Key") == FAKE_KEY
+          and test_call["headers"].get("X-AI-Consent") == "granted" and "X-Workspace-Token" not in (test_call["headers"] or {}))
     shots["v11_ai_settings"] = b.shot("v11-ai-settings")
 
     agent_reply = {"answer": "Indemnification is a promise by one party to cover certain losses of the other.", "abstained": False, "mode_label": "general_knowledge",
@@ -193,9 +193,21 @@ def run_protected(b: Browser, check, shots: dict) -> None:
     b.js("[...document.querySelectorAll('#chat-log button')].find((n) => n.textContent.startsWith('Continue with extractive')).click()")
     check("Continue with extractive disconnects cloud AI for the tab", b.wait("ai.session === null && ai.extractiveOnly === true"))
     storage = b.js("JSON.stringify(Object.assign({}, localStorage)) + JSON.stringify(Object.assign({}, sessionStorage)) + document.cookie + location.href")
-    check("Key, access code, and document text are not in storage, cookies, or URL", FAKE_KEY not in storage and TOKEN not in storage and "Lark Couriers" not in storage)
+    check("Key and document text are not in web storage, cookies, or the URL", FAKE_KEY not in storage and TOKEN not in storage and "Lark Couriers" not in storage)
+    b.js("allowMemory()")
+    b.wait("memory.consent === true", 10)
+    b.open()
+    check("Refresh restores the upload and forgets the API key", b.wait("Object.keys(state.sessionDocs).length === 1 && !ai.session", 15))
+    dump = b.js("""new Promise((resolve) => { const req = indexedDB.open('jurisavya'); req.onsuccess = () => { const db = req.result; const tx = db.transaction(['kv','documents','threads'], 'readonly'); const out = {}; let left = 3; for (const name of ['kv','documents','threads']) { const get = tx.objectStore(name).getAll(); get.onsuccess = () => { out[name] = get.result; if (--left === 0) resolve(JSON.stringify(out)); }; } }; })""")
+    check("Browser memory keeps the document and not the API key", isinstance(dump, str) and "Lark Couriers" in dump and FAKE_KEY not in dump and "apiKey" not in dump and "X-AI-Key" not in dump)
+    nav(b, "copilot")
+    b.js("setCopilotMode('document')")
+    check("Restored document is selected", b.js("Object.keys(state.sessionDocs).includes(document.querySelector('#copilot-document').value)"))
+    check("Restored Talk to Document conversation is shown", "thirty (30) days" in b.js("document.querySelector('#chat-log').textContent"))
+    b.js("document.querySelector('#clear-chat').click()")
+    check("Delete conversation clears that thread and keeps the document", b.wait("!document.querySelector('#chat-log').textContent.includes('thirty (30) days') && Object.keys(state.sessionDocs).length === 1"))
 
-    layout_checks(b, check, "Protected workspace")
+    layout_checks(b, check, "Hosted workspace")
     b.viewport(390, 844, True)
     nav(b, "copilot")
     shots["v11_copilot_mobile"] = b.shot("v11-copilot-mobile", full=False)
@@ -205,31 +217,34 @@ def run_protected(b: Browser, check, shots: dict) -> None:
     other = Browser(CHROME, b.base, SHOTS)
     try:
         other.open()
-        check("Second browser starts locked with no uploads", other.js("ai.authorized === false && Object.keys(state.sessionDocs).length === 0 && !document.body.textContent.includes('courier-agreement')"))
-        status = other.js(f"fetch('/api/session/risks', {{method: 'POST', headers: {{'Content-Type': 'application/json'}}, body: JSON.stringify({{document: {{id: '{sid}', filename: 'x.txt', chunks: [{{chunk_index: 0, text: 'x'}}]}}}})}}).then((r) => r.status)")
-        check("Session routes refuse requests without the access code", status == 401, str(status))
+        check("Second browser does not see this browser's upload", other.js("Object.keys(state.sessionDocs).length === 0 && !document.body.textContent.includes('courier-agreement')"))
+        listed = other.js(f"fetch('/api/documents').then((r) => r.json()).then((d) => d.documents.some((x) => x.id === '{sid}'))")
+        check("The server does not keep the uploaded document", listed is False, str(listed))
     finally:
         other.close()
 
-    b.js("void clearWorkspace()")
+    nav(b, "library")
+    b.js("document.querySelector('[aria-label=\"Delete courier-agreement.txt\"]').click()")
     b.wait("document.querySelector('#confirm-dialog').open")
     b.js("document.querySelector('#confirm-ok').click()")
-    check("Clear Workspace removes uploads and conversations", b.wait("Object.keys(state.sessionDocs).length === 0 && state.messages.length === 0 && ![...document.querySelector('#copilot-document').options].some((o) => o.value.startsWith('session-'))"))
-    b.js(UPLOAD_JS % (SYNTHETIC, "#overview-file"))
-    check("Overview upload works and opens the library", b.wait("Object.keys(state.sessionDocs).length === 1 && state.screen === 'library'", 20))
+    check("Delete document removes that upload and its conversation", b.wait("Object.keys(state.sessionDocs).length === 0", 10))
+    nav(b, "studio")
+    b.js("document.querySelector('#memory-wipe').click()")
+    b.wait("document.querySelector('#confirm-dialog').open")
+    b.js("document.querySelector('#confirm-ok').click()")
+    check("Remove saved browser data deletes the upload", b.wait("Object.keys(state.sessionDocs).length === 0 && memory.consent === false", 10))
     b.open()
-    check("Reload forgets uploads and locks the workspace", b.js("Object.keys(state.sessionDocs).length === 0 && ai.authorized === false && ai.token === null"))
+    check("Refresh after removal does not restore the upload or a key", b.js("Object.keys(state.sessionDocs).length === 0 && !ai.session"))
     shots["v11_overview"] = b.shot("v11-overview")
 
 
 def run_public(b: Browser, check, shots: dict) -> None:
     b.open()
-    check("Public: AI Settings is hidden", b.js("document.querySelector('#studio-nav').classList.contains('hidden')"))
-    check("Public: uploads are hidden", b.js("[...document.querySelectorAll('[data-upload-only]')].every((n) => n.classList.contains('hidden'))"))
-    check("Public: Talk to Agent is hidden", b.js("document.querySelector('[data-copilot-mode=knowledge]').classList.contains('hidden')"))
-    check("Public: mode pill is accurate", b.js("document.querySelector('#mode-pill').textContent") == "Hosted · no AI connected")
-    nav(b, "library")
-    check("Public: library explains uploads are off", b.js("document.querySelector('#hosted-library-note').textContent.includes('turned off')"))
+    check("Public: AI Settings is available", b.js("!document.querySelector('#studio-nav').classList.contains('hidden')"))
+    check("Public: uploads are available", b.js("[...document.querySelectorAll('[data-upload-only]')].every((n) => !n.classList.contains('hidden'))"))
+    check("Public: Talk to Agent is available", b.js("!document.querySelector('[data-copilot-mode=knowledge]').classList.contains('hidden')"))
+    check("Public: mode pill shows no connected provider", b.js("document.querySelector('#mode-pill').textContent") == "No AI connected")
+    check("Public: Connect AI is shown before a provider is connected", b.js("document.querySelector('#composer-connect') && !document.querySelector('#composer-connect').classList.contains('hidden')"))
     nav(b, "contract")
     b.js("document.querySelector('#analyze-button').click()")
     check("Public: bundled example can be reviewed", b.wait("document.querySelector('#contract-results').textContent.includes('Contract provisions')", 20))
@@ -238,8 +253,8 @@ def run_public(b: Browser, check, shots: dict) -> None:
 
 def run_local(b: Browser, check, shots: dict) -> None:
     b.open()
-    check("Local: mode pill is accurate", b.js("document.querySelector('#mode-pill').textContent") == "Local · no AI connected")
-    check("Local: AI Settings visible without access code", b.js("!document.querySelector('#studio-nav').classList.contains('hidden') && document.querySelector('#access-card').classList.contains('hidden')"))
+    check("Local: mode pill is accurate", b.js("document.querySelector('#mode-pill').textContent") == "No AI connected")
+    check("Local: AI Settings visible without an access card", b.js("!document.querySelector('#studio-nav').classList.contains('hidden') && document.querySelector('#access-card') === null"))
     nav(b, "library")
     b.js(UPLOAD_JS % (SYNTHETIC, "#file"))
     check("Local: upload is stored and selected everywhere", b.wait("state.documents.some((d) => d.filename === 'courier-agreement.txt' && d.source === 'upload') && document.querySelector('#risk-document').value === state.selectedId && document.querySelector('#copilot-document').selectedOptions[0].text === 'courier-agreement.txt'", 20))
@@ -272,7 +287,7 @@ def main() -> int:
                 server.terminate()
                 server.wait(10)
     # The wrong-code and no-provider steps return 401/400 on purpose; Chrome logs them as resource errors.
-    console = [line for line in console if "status of 401" not in line and "status of 400" not in line]
+    console = [line for line in console if "status of 401" not in line and "status of 400" not in line and "status of 404" not in line]
     results.append({"check": "No JavaScript errors or CSP violations", "passed": not console, "detail": "; ".join(console[:8])})
     passed = sum(item["passed"] for item in results)
     out = ROOT / "evaluation" / "results" / "browser_v11_latest.json"

@@ -1,10 +1,23 @@
 "use strict";
 
-// AI Settings session, workspace access code, and hosted session documents.
-// Memory only: never written to sessionStorage, localStorage, cookies, or URLs.
-const ai = { session: null, testedFingerprint: null, providers: null, extractiveOnly: false, token: null, authorized: false, workspaceKeys: {} };
+// AI Settings session. API keys stay in this object only: never IndexedDB, localStorage, sessionStorage, cookies, or URLs.
+const ai = { session: null, connections: {}, testedFingerprint: null, providers: null, extractiveOnly: false };
+const memory = { consent: null, preference: { provider: "gemini", model: "", retrieval: "lexical", lexicalFallback: false } };
 
-const PROVIDER_NAME = { gemini: "Google Gemini", openrouter: "OpenRouter", extractive: "Extractive (no model)" };
+const PROVIDER_NAME = {
+  gemini: "Google Gemini",
+  openrouter: "OpenRouter",
+  openai: "OpenAI",
+  anthropic: "Anthropic Claude",
+  groq: "Groq",
+  deepseek: "DeepSeek",
+  mistral: "Mistral AI",
+  together: "Together AI",
+  xai: "xAI Grok",
+  cerebras: "Cerebras",
+  huggingface: "Hugging Face",
+  extractive: "Extractive (no model)",
+};
 const ONBOARDING_KEY = "jurisavya.onboarding.v1";
 const SAMPLE_ID = "sample-vendor-services";
 
@@ -28,11 +41,11 @@ const state = {
 
   walkthrough: null,
   copilotMode: "document",
-  threads: { knowledge: [], document: [] },
+  threads: { knowledge: [] },
+  docThreads: {},
   sessionDocs: {},
 };
 
-const KNOWLEDGE_EXAMPLES = ["What is indemnification?", "What does force majeure mean?", "How does a limitation of liability clause work?"];
 const MAX_AGENT_HISTORY = 12;
 
 const $ = (selector) => document.querySelector(selector);
@@ -63,7 +76,6 @@ function setStatus(message, kind) {
 }
 
 async function api(path, options = {}) {
-  if (ai.token) options = { ...options, headers: { ...(options.headers || {}), "X-Workspace-Token": ai.token } };
   const response = await fetch(path, options);
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
@@ -71,6 +83,193 @@ async function api(path, options = {}) {
     throw new Error(typeof detail === "string" ? detail : "The request could not be completed.");
   }
   return data;
+}
+
+const MEMORY_DB = "jurisavya";
+const MEMORY_VERSION = 1;
+
+function openMemory() {
+  return new Promise((resolve, reject) => {
+    if (!window.indexedDB) {
+      reject(new Error("This browser cannot store workspace memory."));
+      return;
+    }
+    const request = indexedDB.open(MEMORY_DB, MEMORY_VERSION);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains("kv")) db.createObjectStore("kv");
+      if (!db.objectStoreNames.contains("documents")) db.createObjectStore("documents", { keyPath: "id" });
+      if (!db.objectStoreNames.contains("threads")) db.createObjectStore("threads", { keyPath: "id" });
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+function idbDone(request) {
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+async function memoryGet(store, key) {
+  const db = await openMemory();
+  return idbDone(db.transaction(store).objectStore(store).get(key));
+}
+
+async function memoryPut(store, value, key) {
+  const db = await openMemory();
+  const objectStore = db.transaction(store, "readwrite").objectStore(store);
+  return idbDone(key == null ? objectStore.put(value) : objectStore.put(value, key));
+}
+
+async function memoryClear(store) {
+  const db = await openMemory();
+  return idbDone(db.transaction(store, "readwrite").objectStore(store).clear());
+}
+
+async function memoryAll(store) {
+  const db = await openMemory();
+  return idbDone(db.transaction(store).objectStore(store).getAll());
+}
+
+function snapshotThreads() {
+  if (state.copilotMode === "knowledge") state.threads.knowledge = state.messages;
+  else if (state.selectedId) state.docThreads[state.selectedId] = state.messages;
+}
+
+function loadThreadForMode() {
+  state.messages = state.copilotMode === "knowledge"
+    ? (state.threads.knowledge || [])
+    : (state.docThreads[state.selectedId] || []);
+}
+
+function metaFor(messages) {
+  const meta = {};
+  (messages || []).forEach((message) => {
+    if (message.id && state.answerMeta[message.id]) meta[message.id] = state.answerMeta[message.id];
+  });
+  return meta;
+}
+
+function persistableWorkspace() {
+  snapshotThreads();
+  const documents = {};
+  Object.entries(state.sessionDocs).forEach(([id, held]) => {
+    documents[id] = { document: held.document, chunks: held.chunks };
+  });
+  const threads = {
+    knowledge: { messages: state.threads.knowledge || [], answerMeta: metaFor(state.threads.knowledge) },
+    documents: {},
+  };
+  Object.entries(state.docThreads).forEach(([id, messages]) => {
+    threads.documents[id] = { messages: messages || [], answerMeta: metaFor(messages) };
+  });
+  const preference = {
+    provider: (ai.session && ai.session.provider) || memory.preference.provider || "gemini",
+    model: (ai.session && ai.session.model) || memory.preference.model || "",
+    retrieval: (ai.session && ai.session.retrieval) || memory.preference.retrieval || "lexical",
+    lexicalFallback: Boolean(ai.session ? ai.session.lexicalFallback : memory.preference.lexicalFallback),
+  };
+  return { consent: memory.consent === true, preference, selectedId: state.selectedId || "", copilotMode: state.copilotMode, documents, threads };
+}
+
+async function persistWorkspace() {
+  if (memory.consent !== true) return;
+  try {
+    const saved = persistableWorkspace();
+    await memoryPut("kv", saved.consent, "consent");
+    await memoryPut("kv", saved.preference, "preference");
+    await memoryPut("kv", { selectedId: saved.selectedId, copilotMode: saved.copilotMode }, "selection");
+    await memoryClear("documents");
+    for (const held of Object.values(saved.documents)) {
+      await memoryPut("documents", { id: held.document.id, document: held.document, chunks: held.chunks });
+    }
+    await memoryClear("threads");
+    await memoryPut("threads", { id: "knowledge", messages: saved.threads.knowledge.messages, answerMeta: saved.threads.knowledge.answerMeta });
+    for (const [id, thread] of Object.entries(saved.threads.documents)) {
+      await memoryPut("threads", { id: `document:${id}`, messages: thread.messages, answerMeta: thread.answerMeta });
+    }
+  } catch (_error) {
+    setStatus("Browser memory could not be saved on this device.", "error");
+  }
+}
+
+async function restoreWorkspace() {
+  try {
+    const consent = await memoryGet("kv", "consent");
+    memory.consent = consent === true ? true : consent === false ? false : null;
+    if (memory.consent !== true) return;
+    const preference = await memoryGet("kv", "preference");
+    const selection = (await memoryGet("kv", "selection")) || {};
+    const documents = (await memoryAll("documents")) || [];
+    const threads = (await memoryAll("threads")) || [];
+    if (preference && preference.provider) memory.preference = preference;
+    documents.forEach((held) => {
+      if (held && held.id && held.document) state.sessionDocs[held.id] = { document: held.document, chunks: held.chunks || [] };
+    });
+    threads.forEach((thread) => {
+      if (!thread || !thread.id) return;
+      if (thread.id === "knowledge") state.threads.knowledge = thread.messages || [];
+      else if (thread.id.startsWith("document:")) state.docThreads[thread.id.slice("document:".length)] = thread.messages || [];
+      Object.assign(state.answerMeta, thread.answerMeta || {});
+    });
+    if (selection.selectedId) state.selectedId = selection.selectedId;
+    if (selection.copilotMode === "knowledge") state.copilotMode = "knowledge";
+    loadThreadForMode();
+  } catch (_error) {
+    memory.consent = null;
+  }
+}
+
+function renderMemory() {
+  const node = $("#memory-text");
+  if (!node) return;
+  const status = memory.consent === true
+    ? "Browser memory is on for this device. Refreshing restores conversations, uploads, and the provider preference. The API key is requested again."
+    : memory.consent === false
+      ? "Browser memory is off. Refreshing this page forgets conversations and uploads held only in this tab."
+      : "Browser memory is off until you allow it.";
+  node.textContent = `${status} Saved conversations and parsed documents stay in this browser only. They are not stored on the server and are not synced to the cloud. Do not save confidential legal documents here. API keys are never saved.`;
+}
+
+async function allowMemory() {
+  memory.consent = true;
+  await persistWorkspace();
+  renderMemory();
+  setStatus("Browser memory is on for this device. API keys are not saved.", "ok");
+}
+
+async function declineMemory() {
+  memory.consent = false;
+  try {
+    await memoryClear("documents");
+    await memoryClear("threads");
+    await memoryPut("kv", false, "consent");
+  } catch (_error) { /* storage unavailable */ }
+  renderMemory();
+  setStatus("Browser memory is off. This tab still shows what is already open.", "ok");
+}
+
+async function removeSavedMemory() {
+  const ok = await confirmDialog(
+    "Remove saved browser data?",
+    "This deletes saved conversations, uploaded documents, and the provider preference from this browser. A connected API key stays in this tab until you disconnect or refresh. Documents stored in a local database are not deleted.",
+    "Remove saved data",
+  );
+  if (!ok) return;
+  state.sessionDocs = {};
+  state.docThreads = {};
+  state.threads.knowledge = [];
+  state.messages = [];
+  state.answerMeta = {};
+  state.selectedId = "";
+  memory.preference = { provider: "gemini", model: "", retrieval: "lexical", lexicalFallback: false };
+  await declineMemory();
+  await refreshDocuments();
+  if (state.screen === "copilot") renderChat();
+  setStatus("Saved browser data was removed.", "ok");
 }
 
 function formatWhen(value) {
@@ -173,41 +372,32 @@ function hosted() {
 function uploadMode() {
   if (!state.config) return null;
   if (state.config.uploads_enabled) return "local";
-  if (state.config.session_documents && ai.authorized) return "session";
+  if (state.config.session_documents) return "session";
   return null;
 }
 
-// Operating mode and AI connection, described the same way everywhere.
-function workspaceLabel() {
-  const config = state.config;
-  if (config.mode === "local") return "Local workspace";
-  if (config.workspace_protected) return ai.authorized ? "Hosted workspace · unlocked" : "Hosted workspace · locked";
-  return "Public workspace";
+function sessionIsLive(session) {
+  if (!session) return false;
+  if (session.keySource === "admin") return Boolean(state.config && state.config.ai_enabled);
+  return Boolean(session.key);
 }
 
 function currentRoute() {
   const config = state.config;
   if (!config) return { kind: "loading", label: "Loading", short: "Loading" };
-  const where = workspaceLabel();
   if (ai.extractiveOnly) {
-    return { kind: "extractive", label: `${where} · extractive answers chosen for this tab · no AI calls`, short: "Extractive · no AI" };
+    return { kind: "extractive", label: "Extractive answers for this tab. No AI calls.", short: "Extractive" };
   }
-  if (ai.session) {
-    const retrieval = ai.session.retrieval === "semantic" ? "Gemini semantic retrieval" : "lexical retrieval";
-    const key = ai.session.keySource === "user" ? "your key" : config.mode === "local" ? ".env key" : "workspace key";
-    return {
-      kind: "studio",
-      provider: ai.session.provider,
-      label: `${where} · ${PROVIDER_NAME[ai.session.provider]} ${ai.session.model || "default model"} connected with ${key} · ${retrieval}`,
-      short: `${PROVIDER_NAME[ai.session.provider]} connected`,
-    };
+  if (sessionIsLive(ai.session)) {
+    const name = PROVIDER_NAME[ai.session.provider] || ai.session.provider;
+    const model = ai.session.model || "default model";
+    return { kind: "studio", provider: ai.session.provider, label: `${name} · ${model} connected`, short: `${name} connected` };
   }
   if (config.ai_enabled) {
-    const retrieval = config.semantic_retrieval_available ? "Gemini semantic retrieval" : "local lexical retrieval";
-    const provider = PROVIDER_NAME[config.ai_provider] || config.ai_provider;
-    return { kind: "admin", provider: config.ai_provider, label: `${where} · ${provider} ${config.model || ""} from .env · ${retrieval}`, short: `${provider} · .env` };
+    const name = PROVIDER_NAME[config.ai_provider] || config.ai_provider;
+    return { kind: "admin", provider: config.ai_provider, label: `${name} from the local environment`, short: `${name} · .env` };
   }
-  return { kind: "extractive", label: `${where} · no AI connected · extractive answers and rule-based review`, short: config.mode === "local" ? "Local · no AI connected" : `${config.workspace_protected && !ai.authorized ? "Locked" : "Hosted"} · no AI connected` };
+  return { kind: "extractive", label: "No AI connected. Document answers quote the selected document.", short: "No AI connected" };
 }
 
 function refreshModeText() {
@@ -215,18 +405,21 @@ function refreshModeText() {
   const pill = $("#mode-pill");
   pill.textContent = route.short;
   pill.title = route.label;
-  $("#overview-mode").textContent = route.label;
   pill.dataset.kind = route.kind;
   const knowledge = state.copilotMode === "knowledge";
-  const agent = ai.session ? `${PROVIDER_NAME[ai.session.provider]} ${ai.session.model || "default model"}` : state.config && state.config.ai_enabled ? `${PROVIDER_NAME[state.config.ai_provider]} from .env` : null;
+  const live = sessionIsLive(ai.session);
+  const agent = live
+    ? `${PROVIDER_NAME[ai.session.provider]} ${ai.session.model || "default model"}`
+    : state.config && state.config.ai_enabled ? `${PROVIDER_NAME[state.config.ai_provider]} from .env` : null;
   $("#copilot-route").textContent = knowledge
-    ? `Agent: ${agent || "no provider connected. Connect one in AI Settings."}`
-    : route.kind === "extractive"
-      ? "Answers: extractive quotes from the selected document (no AI connected)."
-      : `Answers: ${agent}, grounded in the selected document, with extractive fallback.`;
+    ? `Agent: ${agent || "no provider connected. Connect AI to ask general legal questions."}`
+    : agent
+      ? `Answers: ${agent}, grounded in the selected document, with extractive fallback.`
+      : "Answers: extractive quotes from the selected document (no AI connected).";
   $("#copilot-scope").textContent = knowledge
     ? "General legal information only. Your documents are not sent. No citations. Not legal advice."
     : "Answers come only from the selected document and cite it. If it does not support an answer, the copilot says so. Not legal advice.";
+  renderComposerModels();
 }
 
 function copilotHeaders() {
@@ -346,7 +539,7 @@ function isSession(documentItem) {
 
 function sourceBadge(item) {
   if (isSample(item)) return badge("Example", "badge-sample");
-  return badge(isSession(item) ? "Uploaded · this tab" : "Uploaded", "badge-upload");
+  return badge(isSession(item) ? "Uploaded · this browser" : "Uploaded", "badge-upload");
 }
 
 function documentLabel(item) {
@@ -400,15 +593,17 @@ function syncSelects() {
 
 function selectDocument(id) {
   if (id === state.selectedId) return;
+  snapshotThreads();
   state.selectedId = id;
-  state.threads.document = [];
-  if (state.copilotMode === "document") state.messages = state.threads.document;
+  if (state.copilotMode === "document") loadThreadForMode();
   state.conversationId = null;
   state.contract = null;
   state.risk = null;
   $$(".document-select").forEach((select) => { select.value = id; });
   $("#contract-results").replaceChildren(emptyState("Press Review contract to extract provisions from this document."));
   $("#risk-results").replaceChildren(emptyState("Press Assess potential risks to review this document."));
+  persistWorkspace();
+  if (state.screen === "copilot") renderChat();
 }
 
 async function refreshDocuments() {
@@ -491,7 +686,7 @@ function renderSessionKpis() {
     kpi("Median answer time", latency == null ? "No data yet" : formatNumber(latency, " ms")),
     kpi("Feedback", `${session.positive} / ${session.negative}`, "helpful / not helpful"),
   );
-  $("#dashboard-note").textContent = "These figures come only from this browser tab and are not stored on the server. Clear Workspace resets them.";
+  $("#dashboard-note").textContent = "These figures come only from this browser tab and are not stored on the server.";
   renderActivity(session.activity, "No activity in this tab yet.");
 }
 
@@ -563,7 +758,7 @@ function walkSteps() {
       screen: studio ? "studio" : "responsible",
       title: "Connect an AI provider",
       text: studio
-        ? "Connect Gemini or OpenRouter to enable Talk to Agent and AI-written answers. Nothing is sent until you consent and test a connection."
+        ? "Connect a provider to enable Talk to Agent and AI-written answers. Gemini is the default. Nothing is sent until you consent and test a connection."
         : "AI providers are not available in this public deployment. Answers are extractive quotes and rule-based review.",
     },
     { screen: "responsible", title: "Understand AI limitations and human review", text: "Results are review aids, not legal advice. A qualified person must review them before use." },
@@ -632,11 +827,13 @@ function agentAvailable() {
 function setCopilotMode(mode) {
   if (mode === "knowledge" && !agentAvailable()) mode = "document";
   if (mode === state.copilotMode) return;
-  state.threads[state.copilotMode] = state.messages;
+  snapshotThreads();
   state.copilotMode = mode;
-  state.messages = state.threads[mode] || [];
+  loadThreadForMode();
   state.conversationId = null;
   if (state.screen === "copilot") renderCopilot();
+  else refreshModeText();
+  persistWorkspace();
 }
 
 function syncCopilotMode() {
@@ -704,14 +901,6 @@ function renderChat() {
     log.append(emptyState(knowledge
       ? "Start a conversation with your connected model. Follow-up questions keep the context of this conversation. No document is sent."
       : "Ask a question about the selected document. Answers quote the document. If it does not support an answer, the copilot says so."));
-    if (knowledge) {
-      const chips = el("div", "chips");
-      KNOWLEDGE_EXAMPLES.forEach((question) => chips.append(button(question, "chip", () => {
-        $("#question").value = question;
-        $("#question").focus();
-      })));
-      log.append(chips);
-    }
     return;
   }
   state.messages.forEach((message) => log.append(message.role === "assistant" ? assistantMessage(message) : userMessage(message)));
@@ -841,17 +1030,17 @@ async function askQuestion(question) {
   const mode = state.copilotMode;
   try {
     let payload;
+    const history = state.messages
+      .filter((message) => message.content && (!knowledge || !(state.answerMeta[message.id] || message).abstained))
+      .slice(-MAX_AGENT_HISTORY)
+      .map((message) => ({ role: message.role === "assistant" ? "assistant" : "user", content: message.content.slice(0, 4000) }));
     if (knowledge) {
       // Only this conversation's text is sent. Documents are never attached in Talk to Agent.
-      const history = state.messages
-        .filter((message) => message.content && !(state.answerMeta[message.id] || message).abstained)
-        .slice(-MAX_AGENT_HISTORY)
-        .map((message) => ({ role: message.role === "assistant" ? "assistant" : "user", content: message.content.slice(0, 4000) }));
       payload = await jsonPost("/api/knowledge", { question, history }, aiHeaders());
     } else if (state.sessionDocs[state.selectedId]) {
-      payload = await jsonPost("/api/session/chat", { question, document: sessionPayload(state.selectedId) }, copilotHeaders());
+      payload = await jsonPost("/api/session/chat", { question, document: sessionPayload(state.selectedId), history }, copilotHeaders());
     } else {
-      payload = await jsonPost("/api/chat", { question, document_id: state.selectedId, conversation_id: state.conversationId }, copilotHeaders());
+      payload = await jsonPost("/api/chat", { question, document_id: state.selectedId, conversation_id: state.conversationId, history }, copilotHeaders());
     }
     if (state.copilotMode !== mode) return;
     state.latestAnswer = payload.answer;
@@ -859,7 +1048,8 @@ async function askQuestion(question) {
     state.answerMeta[payload.message_id] = payload;
     if (payload.persisted && payload.messages) state.messages = payload.messages;
     else state.messages = state.messages.concat(payload.messages || []);
-    state.threads[mode] = state.messages;
+    snapshotThreads();
+    persistWorkspace();
     if (hosted()) {
       const session = loadSession();
       session.questions += 1;
@@ -1032,18 +1222,12 @@ function renderUploadAvailability() {
   $$("[data-upload-only]").forEach((node) => node.classList.toggle("hidden", !mode));
   $$(".upload-scope").forEach((node) => {
     node.textContent = mode === "session"
-      ? "Temporary upload: the file is processed without being stored on the server and is kept only in this browser tab. It disappears when you refresh or close the tab."
+      ? "Processed without being stored on the server. With browser memory on, the parsed text stays in this browser only and is not synced. Do not upload confidential documents."
       : "Uploads are stored in the local database on this computer.";
   });
   const note = $("#hosted-library-note");
   note.classList.toggle("hidden", Boolean(mode));
-  if (!mode) {
-    const locked = state.config.workspace_protected;
-    note.replaceChildren(document.createTextNode(locked
-      ? "Uploads need the workspace access code. The bundled example contracts are available without it. "
-      : "Uploads are turned off in this public deployment. The bundled example contracts are available to read, question, and review."));
-    if (locked) note.append(button("Unlock in AI Settings", "btn btn-secondary btn-sm", () => { show("studio"); $("#access-code").focus(); }));
-  }
+  if (!mode) note.textContent = "Uploads are turned off in this deployment. The bundled example contracts are available to read, question, and review.";
 }
 
 async function uploadFile(file, statusNode = $("#upload-status")) {
@@ -1074,6 +1258,7 @@ async function uploadFile(file, statusNode = $("#upload-status")) {
       id = existing ? existing.document.id : payload.document.id;
       if (!existing) state.sessionDocs[id] = { document: payload.document, chunks: payload.chunks };
       await refreshDocuments();
+      persistWorkspace();
     } else if (mode === "local") {
       const payload = await api("/api/documents/upload", { method: "POST", body });
       id = payload.document.id;
@@ -1081,7 +1266,7 @@ async function uploadFile(file, statusNode = $("#upload-status")) {
       delete state.details[id];
       await reloadServerDocuments();
     } else {
-      throw new Error("Uploads are not available. Unlock the workspace in AI Settings first.");
+      throw new Error("Uploads are not available in this deployment.");
     }
     selectDocument(id);
     syncSelects();
@@ -1117,7 +1302,7 @@ async function deleteDocument(id, filename) {
   if (deleting.has(id)) return;
   const session = Boolean(state.sessionDocs[id]);
   const ok = await confirmDialog("Delete this document?", session
-    ? `${filename} will be removed from this browser tab. The server never stored it.`
+    ? `${filename} and its conversation will be removed from this browser. The server never stored the file.`
     : `${filename} and its extracted text, chunks, and index entries will be removed from the local database. This cannot be undone.`, "Delete");
   if (!ok || deleting.has(id)) return;
   deleting.add(id);
@@ -1125,10 +1310,10 @@ async function deleteDocument(id, filename) {
     if (session) delete state.sessionDocs[id];
     else await api(`/api/documents/${id}`, { method: "DELETE" });
     delete state.details[id];
+    delete state.docThreads[id];
     if (state.selectedId === id) {
       state.selectedId = "";
-      state.threads.document = [];
-      if (state.copilotMode === "document") state.messages = state.threads.document;
+      if (state.copilotMode === "document") state.messages = [];
       state.conversationId = null;
       state.contract = null;
       state.risk = null;
@@ -1138,6 +1323,7 @@ async function deleteDocument(id, filename) {
     }
     if (session) await refreshDocuments();
     else await reloadServerDocuments();
+    persistWorkspace();
     renderIndex();
     setStatus(`${filename} was deleted. Its excerpts can no longer be retrieved.`, "ok");
   } catch (error) {
@@ -1505,68 +1691,69 @@ function findingCard(finding) {
   return card;
 }
 
-// Workspace access (hosted). The code is held in memory and sent as a header; reload forgets it.
-function renderAccess() {
-  const card = $("#access-card");
-  const protectedWorkspace = state.config.workspace_protected;
-  card.classList.toggle("hidden", !protectedWorkspace);
-  if (!protectedWorkspace) return;
-  $("#access-badge").replaceChildren(ai.authorized ? badge("Unlocked for this tab", "badge-ok") : badge("Locked", "badge-neutral"));
-  $("#access-text").textContent = ai.authorized
-    ? `Uploads are enabled for this tab.${Object.values(ai.workspaceKeys).some(Boolean) ? " The workspace AI key is available below." : " Connect your own key below."} Reloading the page locks the workspace again.`
-    : "Enter the access code from the workspace owner to enable uploads and AI. The code is kept in this tab's memory only.";
-  $("#access-code").closest("label").classList.toggle("hidden", ai.authorized);
-  $("#access-unlock").classList.toggle("hidden", ai.authorized);
-  $("#access-lock").classList.toggle("hidden", !ai.authorized);
+function connectedIds() {
+  return Object.keys(ai.connections).filter((id) => sessionIsLive(ai.connections[id]));
 }
 
-async function unlockWorkspace(event) {
-  event.preventDefault();
-  const code = $("#access-code").value.trim();
-  if (!code) return setStatus("Enter the workspace access code.", "error");
-  try {
-    const result = await api("/api/workspace/access", { method: "POST", headers: { "X-Workspace-Token": code } });
-    ai.token = code;
-    ai.authorized = true;
-    ai.workspaceKeys = result.workspace_keys || {};
-    $("#access-code").value = "";
-    await afterAccessChange();
-    setStatus("Workspace unlocked for this tab. Uploads and AI Settings are available.", "ok");
-  } catch (error) {
-    $("#access-code").value = "";
-    setStatus(error.message, "error");
+function preferredConnection(ids) {
+  if (ids.includes("gemini")) return "gemini";
+  if (ids.includes("openrouter")) return "openrouter";
+  return ids[0];
+}
+
+function renderComposerModels() {
+  const providerSelect = $("#composer-provider");
+  const modelSelect = $("#composer-model");
+  const connect = $("#composer-connect");
+  if (!providerSelect || !modelSelect || !connect) return;
+  const charge = $("#composer-charge");
+  if (charge) {
+    charge.textContent = (ai.providers && ai.providers.charge_notice)
+      || "OpenRouter free-only mode is on. Other providers can charge the account that owns the API key.";
   }
+  const ids = connectedIds();
+  const hide = (select, hidden) => select.closest("label").classList.toggle("hidden", hidden);
+  if (ai.extractiveOnly || !ids.length) {
+    hide(providerSelect, true);
+    hide(modelSelect, true);
+    connect.classList.remove("hidden");
+    return;
+  }
+  hide(providerSelect, false);
+  hide(modelSelect, false);
+  connect.classList.add("hidden");
+  const current = sessionIsLive(ai.session) && ids.includes(ai.session.provider) ? ai.session.provider : preferredConnection(ids);
+  if (!sessionIsLive(ai.session) || ai.session.provider !== current) ai.session = ai.connections[current];
+  clear(providerSelect);
+  ids.forEach((id) => providerSelect.append(new Option(PROVIDER_NAME[id] || id, id)));
+  providerSelect.value = current;
+  const models = (ai.session.models && ai.session.models.length) ? ai.session.models : [ai.session.model].filter(Boolean);
+  clear(modelSelect);
+  models.forEach((model) => {
+    const id = typeof model === "string" ? model : model.id;
+    if (id) modelSelect.append(new Option(id, id));
+  });
+  if (ai.session.model && [...modelSelect.options].some((option) => option.value === ai.session.model)) modelSelect.value = ai.session.model;
 }
 
-async function lockWorkspace() {
-  ai.token = null;
-  ai.authorized = false;
-  ai.workspaceKeys = {};
-  ai.session = null;
-  state.sessionDocs = {};
-  resetConversations();
-  await afterAccessChange();
-  setStatus("Workspace locked. Uploaded documents and the AI connection were removed from this tab.", "ok");
-}
-
-async function afterAccessChange() {
-  ai.providers = null;
-  $("#studio-consent-text").textContent = "";
-  renderAccess();
-  renderUploadAvailability();
-  await refreshDocuments();
-  refreshModeText();
-  if (state.screen === "studio") await renderStudio();
+function openConnect() {
+  show("studio", { focus: true });
+  const preferred = (memory.preference && memory.preference.provider) || (ai.providers && ai.providers.preferred_provider) || "gemini";
+  const select = $("#studio-provider");
+  if (select && [...select.options].some((option) => option.value === preferred)) {
+    select.value = preferred;
+    syncStudioProvider();
+  }
 }
 
 function byokAllowed() {
   const config = state.config;
-  return config.mode === "local" || config.hosted_byok || ai.authorized;
+  return config.mode === "local" || config.hosted_byok;
 }
 
 async function renderStudio() {
   if (!state.config.studio_enabled) return;
-  renderAccess();
+  renderMemory();
   const allowed = byokAllowed();
   $("#studio-body").classList.toggle("hidden", !allowed);
   $("#provider-status").classList.toggle("hidden", !allowed);
@@ -1592,30 +1779,43 @@ async function renderStudio() {
     $$("#studio-retrieval option").forEach((option) => {
       option.disabled = !(ai.providers.retrieval_options || ["semantic", "lexical"]).includes(option.value);
     });
+    fillProviderSelect();
     syncStudioProvider();
   }
   renderProviderStatus();
   renderStudioActive();
 }
 
+function fillProviderSelect() {
+  const select = $("#studio-provider");
+  const current = (memory.preference && memory.preference.provider) || select.value || "gemini";
+  const providers = (ai.providers && ai.providers.providers) || [];
+  if (!providers.length) return;
+  clear(select);
+  providers.forEach((item) => {
+    PROVIDER_NAME[item.id] = item.label;
+    select.append(new Option(item.label, item.id));
+  });
+  select.value = [...select.options].some((option) => option.value === current) ? current : (providers.some((item) => item.id === "gemini") ? "gemini" : providers[0].id);
+}
+
 function renderProviderStatus() {
   const host = $("#provider-status");
-  const card = (id, title, lines) => {
+  const providers = (ai.providers && ai.providers.providers) || [];
+  host.replaceChildren(...providers.map((item) => {
     const node = el("div", "card");
     const head = el("div", "card-head");
-    const connected = ai.session && ai.session.provider === id;
-    head.append(el("h3", null, title), connected ? badge("Connected", "badge-ok") : badge("Not connected", "badge-neutral"));
+    const connected = sessionIsLive(ai.connections[item.id]);
+    head.append(el("h3", null, item.label), connected ? badge("Connected", "badge-ok") : badge("Not connected", "badge-neutral"));
     node.append(head);
+    const lines = [
+      item.admin_key_configured ? "Administrator key available, or use your own." : "Use your own API key for this tab.",
+      item.free_only ? "Free-only mode is on." : item.billable ? "Can charge the account that owns this key." : null,
+      item.note,
+    ];
     lines.filter(Boolean).forEach((line) => node.append(el("p", "small muted", line)));
     return node;
-  };
-  const keyLine = (id) => (providerInfo(id).admin_key_configured
-    ? `${hosted() ? "Workspace" : "Administrator"} key available, or use your own.`
-    : "Use your own API key for this tab.");
-  host.replaceChildren(
-    card("gemini", "Google Gemini", [keyLine("gemini"), "Generation, and embeddings for semantic retrieval when running locally."]),
-    card("openrouter", "OpenRouter", [keyLine("openrouter"), providerInfo("openrouter").free_only ? "Free-only mode: only openrouter/free and verified :free models." : null]),
-  );
+  }));
 }
 
 function providerInfo(id) {
@@ -1628,13 +1828,16 @@ function syncStudioProvider() {
   const admin = $("#studio-key-admin");
   admin.disabled = !info.admin_key_configured;
   if (admin.disabled && admin.checked) $("#studio-key-user").checked = true;
-  $("#studio-admin-option").classList.toggle("hidden", hosted() && !info.admin_key_configured);
-  $("#studio-admin-label").textContent = hosted()
-    ? "Use the workspace key (protected by the access code)"
-    : info.admin_key_configured
-      ? "Use the administrator key from .env"
-      : "Administrator key not available (needs the key and AI_ENABLED=true in .env)";
-  setModelOptions(info.default_model ? [{ id: info.default_model, name: "default" }] : []);
+  $("#studio-admin-option").classList.toggle("hidden", !info.admin_key_configured);
+  $("#studio-admin-label").textContent = info.admin_key_configured
+    ? "Use the administrator key from .env"
+    : "Administrator key not available";
+  const models = [];
+  if (info.default_model) models.push({ id: info.default_model, name: "suggested" });
+  if (memory.preference && memory.preference.provider === provider && memory.preference.model && memory.preference.model !== info.default_model) {
+    models.push({ id: memory.preference.model, name: "saved preference" });
+  }
+  setModelOptions(models, memory.preference && memory.preference.provider === provider ? memory.preference.model : info.default_model);
   const semanticAllowed = (ai.providers.retrieval_options || ["semantic"]).includes("semantic");
   const semanticAvailable = semanticAllowed && (provider === "gemini" ? Boolean(ai.providers.embedding_model) : ai.providers.semantic_retrieval_available);
   $("#studio-retrieval").value = semanticAvailable ? "semantic" : "lexical";
@@ -1713,6 +1916,8 @@ async function discoverModels() {
       return;
     }
     setModelOptions(result.models, draft.model);
+    ai.discovered = ai.discovered || {};
+    ai.discovered[draft.provider] = result.models;
     invalidateTest();
     showStudioNote(`${result.models.length} models found. ${result.note}`);
   } catch (error) {
@@ -1761,22 +1966,35 @@ function activateStudio() {
     setStatus("Test the connection with these exact settings before activating.", "error");
     return;
   }
-  ai.session = { ...draft, model: draft.model || providerInfo(draft.provider).default_model || "" };
+  const models = (ai.discovered && ai.discovered[draft.provider]) || [...$("#studio-model").options].map((option) => option.value).filter(Boolean);
+  const session = { ...draft, model: draft.model || providerInfo(draft.provider).default_model || "", models };
+  ai.connections[session.provider] = session;
+  ai.session = session;
   ai.extractiveOnly = false;
+  memory.preference = { provider: session.provider, model: session.model, retrieval: session.retrieval, lexicalFallback: session.lexicalFallback };
   // The key now lives only in the session object in memory. Clear the visible field.
   $("#studio-key").value = "";
   invalidateTest();
   refreshModeText();
+  renderProviderStatus();
   renderStudioActive();
+  persistWorkspace();
   setStatus(`${PROVIDER_NAME[ai.session.provider]} is active for this tab.`, "ok");
 }
 
 function disconnectStudio() {
-  ai.session = null;
+  const id = $("#studio-provider").value;
+  delete ai.connections[id];
+  if (!ai.session || ai.session.provider === id) {
+    const ids = connectedIds();
+    ai.session = ids.length ? ai.connections[preferredConnection(ids)] : null;
+  }
   $("#studio-key").value = "";
   invalidateTest();
   refreshModeText();
+  renderProviderStatus();
   renderStudioActive();
+  persistWorkspace();
   setStatus("Disconnected. The key was removed from this tab's memory.", "ok");
 }
 
@@ -1796,14 +2014,14 @@ function renderStudioActive() {
   }
   if (ai.session) {
     const session = ai.session;
-    const keyText = session.keySource === "user" ? "your key, held in memory" : hosted() ? "workspace key, used only with the access code" : "administrator key from .env";
+    const keyText = session.keySource === "user" ? "your key, held in this tab's memory" : "administrator key from .env";
     host.append(el("h3", null, "Connected for this tab"));
     host.append(el("p", "small", `${PROVIDER_NAME[session.provider]} · ${session.model || "provider default"} · ${keyText}`));
     host.append(el("p", "small", session.retrieval === "semantic"
       ? `Retrieval: Gemini semantic. Lexical fallback if semantic retrieval fails: ${session.lexicalFallback ? "allowed" : "not allowed"}.`
       : "Retrieval: lexical (no embeddings)."));
     host.append(el("p", "small", "Used by Talk to Agent, Talk to Document, and Contract Intelligence."));
-    host.append(el("p", "muted small", "Reloading the page or pressing Disconnect forgets this connection. Other providers are never tried automatically."));
+    host.append(el("p", "muted small", "Refreshing the page forgets this key. Switch providers from the message box without leaving the conversation. Other providers are never tried automatically."));
     return;
   }
   host.append(el("h3", null, "No provider connected"));
@@ -1828,14 +2046,14 @@ function renderCapabilities() {
   thead.append(head);
   const tbody = el("tbody");
   const local = config.mode === "local";
-  const gate = config.workspace_protected ? "After unlocking with the access code" : "Off";
   [
     ["Extractive answers and rule-based review", "On"],
-    ["Uploads", local ? "On, stored in the local database" : config.session_documents ? `${gate}; temporary, this tab only` : "Off"],
-    ["Talk to Agent and AI answers with your own key", local ? "On, with consent per tab" : config.hosted_byok ? "On, with consent per tab" : gate],
-    ["Workspace AI key", local ? (config.ai_enabled ? "From .env" : "Off") : config.hosted_admin_ai ? "After unlocking with the access code" : "Off"],
+    ["Uploads", local ? "On, stored in the local database" : config.session_documents ? "On, parsed in the browser and not stored on the server" : "Off"],
+    ["Talk to Agent and AI answers with your own key", "On, with consent. The key stays in this tab only."],
+    ["Operator API key", local ? (config.ai_enabled ? "From .env" : "Off") : "Off. Public visitors cannot use it."],
     ["Semantic retrieval", config.semantic_retrieval_available ? "On (Gemini embeddings)" : "Off (lexical retrieval)"],
-    ["Documents and usage stored on the server", local ? "Local database" : "Nothing; browser tab only"],
+    ["Browser memory", "Optional, this device only, not synced. API keys are excluded."],
+    ["Documents and usage stored on the server", local ? "Local database" : "Nothing"],
   ].forEach((cells) => {
     const row = el("tr");
     cells.forEach((cell, index) => {
@@ -1900,11 +2118,34 @@ function wire() {
   });
   $("#clear-chat").addEventListener("click", () => {
     state.messages = [];
-    state.threads[state.copilotMode] = state.messages;
+    snapshotThreads();
     state.conversationId = null;
+    persistWorkspace();
     renderChat();
-    setStatus(state.config.mode === "local" && state.copilotMode === "document" ? "Conversation cleared in this view. Saved history stays in the local database." : "Conversation cleared.", "ok");
+    setStatus("Conversation deleted from this browser.", "ok");
   });
+  $("#composer-connect").addEventListener("click", openConnect);
+  $("#composer-provider").addEventListener("change", () => {
+    const connection = ai.connections[$("#composer-provider").value];
+    if (!sessionIsLive(connection)) return;
+    ai.session = connection;
+    ai.extractiveOnly = false;
+    memory.preference = { ...memory.preference, provider: connection.provider, model: connection.model };
+    renderComposerModels();
+    refreshModeText();
+    persistWorkspace();
+  });
+  $("#composer-model").addEventListener("change", () => {
+    if (!sessionIsLive(ai.session)) return;
+    ai.session.model = $("#composer-model").value;
+    ai.connections[ai.session.provider].model = ai.session.model;
+    memory.preference = { ...memory.preference, provider: ai.session.provider, model: ai.session.model };
+    refreshModeText();
+    persistWorkspace();
+  });
+  $("#memory-save").addEventListener("click", allowMemory);
+  $("#memory-off").addEventListener("click", declineMemory);
+  $("#memory-wipe").addEventListener("click", removeSavedMemory);
 
   ["#doc-search", "#doc-filter", "#doc-sort"].forEach((selector) => $(selector).addEventListener("input", renderLibrary));
   $("#file").addEventListener("change", () => { if ($("#file").files.length) uploadFile($("#file").files[0]); });
@@ -1932,9 +2173,6 @@ function wire() {
   $("#analyze-button").addEventListener("click", analyzeContract);
   $("#risk-button").addEventListener("click", assessRisks);
 
-  $("#access-card").addEventListener("submit", unlockWorkspace);
-  $("#access-lock").addEventListener("click", lockWorkspace);
-
   $("#studio-provider").addEventListener("change", syncStudioProvider);
   $$("input[name=studio-key-source]").forEach((radio) => radio.addEventListener("change", syncKeyField));
   ["#studio-key", "#studio-model", "#studio-retrieval", "#studio-lexical-fallback"].forEach((selector) => {
@@ -1947,42 +2185,14 @@ function wire() {
   $("#studio-activate").addEventListener("click", activateStudio);
   $("#studio-disconnect").addEventListener("click", disconnectStudio);
 
-  $("#reset-demo").addEventListener("click", clearWorkspace);
-}
-
-function resetConversations() {
-  state.threads = { knowledge: [], document: [] };
-  state.messages = state.threads[state.copilotMode];
-  state.conversationId = null;
-  state.answerMeta = {};
-  state.latestAnswer = "";
-  state.contract = null;
-  state.risk = null;
-  $("#contract-results").replaceChildren(emptyState("Choose a document and press Review contract."));
-  $("#risk-results").replaceChildren(emptyState("Choose a document and press Assess potential risks."));
-  $("#preview").replaceChildren(el("h3", null, "Preview"), emptyState("Select a document to read its extracted text."));
-}
-
-async function clearWorkspace() {
-  const held = Object.keys(state.sessionDocs).length;
-  const ok = await confirmDialog(
-    "Clear the workspace?",
-    `This removes ${held ? `${held} uploaded document${held === 1 ? "" : "s"}, ` : ""}all conversations, review results, and activity counters from this tab.${state.config.mode === "local" ? " Documents in the local database are kept." : ""} The AI connection stays.`,
-    "Clear Workspace",
-  );
-  if (!ok) return;
-  sessionStorage.removeItem("jurisavya.session.v1");
-  state.sessionDocs = {};
-  resetConversations();
-  await refreshDocuments();
-  show("overview");
-  setStatus("Workspace cleared.", "ok");
 }
 
 async function init() {
   wire();
   try {
     state.config = await api("/api/config");
+    await restoreWorkspace();
+    renderMemory();
     $("#max-upload").textContent = String(state.config.max_upload_mb);
     $("#studio-nav").classList.toggle("hidden", !state.config.studio_enabled);
     if (!state.config.studio_enabled) $$("[data-studio-only]").forEach((node) => node.classList.add("hidden"));

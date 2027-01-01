@@ -9,6 +9,7 @@ from pydantic import BaseModel, ValidationError
 
 from config import ABSTAIN_MESSAGE
 from prompts.qa import QA_SCHEMA, build_qa_prompt
+from services.history import bound_turns
 from services import observability
 from services.ai_session import AIRoute, legacy_route
 from services.citations import build_citation, validate_citations
@@ -67,6 +68,7 @@ def answer_question(
     repo=None,
     document_id: str | None = None,
     route: AIRoute | None = None,
+    history: list[dict] | None = None,
 ) -> dict:
     if is_injection(question):
         # Instruction-override attempts are refused locally and never sent to a model.
@@ -76,6 +78,7 @@ def answer_question(
         observability.record({"operation": "guardrail", "status": "blocked", "retrieval_method": "none"})
         return result
     lexical = lexical_answer(question, chunks, settings.top_k)
+    history = bound_turns(history)
     if route is None:
         route = legacy_route(settings, gateway)
     if not route.enabled:
@@ -83,7 +86,7 @@ def answer_question(
         return lexical
     try:
         if route.retrieval == "lexical":
-            return lexical_generation(question=question, chunks=chunks, settings=settings, route=route)
+            return lexical_generation(question=question, chunks=chunks, settings=settings, route=route, history=history)
         try:
             evidence, retrieved, embedded_now = semantic_retrieve(
                 question=question, chunks=chunks, settings=settings, route=route, repo=repo, document_id=document_id
@@ -93,11 +96,17 @@ def answer_question(
                 raise
             note = f"{exc} Lexical retrieval was used instead, as authorized."
             observability.record({"operation": "fallback", "status": "fallback", "error": note, "retrieval_method": "lexical"})
-            result = lexical_generation(question=question, chunks=chunks, settings=settings, route=route)
+            result = lexical_generation(question=question, chunks=chunks, settings=settings, route=route, history=history)
             result["retrieval_fallback_reason"] = note
             return result
         return grounded_answer(
-            question=question, evidence=evidence, retrieved=retrieved, route=route, retrieval="semantic", embedded_now=embedded_now
+            question=question,
+            evidence=evidence,
+            retrieved=retrieved,
+            route=route,
+            retrieval="semantic",
+            embedded_now=embedded_now,
+            history=history,
         )
     except (GatewayError, WriteNotAllowed) as exc:
         # Never switch to another provider. The extractive quote is labeled with the reason.
@@ -257,7 +266,7 @@ def lexical_rank(question: str, chunks: list[dict], top_k: int) -> list[tuple[fl
     return scored[:top_k]
 
 
-def lexical_generation(*, question: str, chunks: list[dict], settings, route: AIRoute) -> dict:
+def lexical_generation(*, question: str, chunks: list[dict], settings, route: AIRoute, history: list[dict] | None = None) -> dict:
     """Cloud generation over lexically ranked chunks. Nothing is embedded."""
     ranked = lexical_rank(question, chunks, settings.top_k)
     retrieved = [
@@ -276,13 +285,30 @@ def lexical_generation(*, question: str, chunks: list[dict], settings, route: AI
         # No shared content words: abstain locally instead of sending unrelated text to a model.
         return _abstain()
     return grounded_answer(
-        question=question, evidence=[chunk for _score, chunk in ranked], retrieved=retrieved, route=route, retrieval="lexical", embedded_now=0
+        question=question,
+        evidence=[chunk for _score, chunk in ranked],
+        retrieved=retrieved,
+        route=route,
+        retrieval="lexical",
+        embedded_now=0,
+        history=history,
     )
 
 
-def grounded_answer(*, question: str, evidence: list[dict], retrieved: list[dict], route: AIRoute, retrieval: str, embedded_now: int) -> dict:
+def grounded_answer(
+    *,
+    question: str,
+    evidence: list[dict],
+    retrieved: list[dict],
+    route: AIRoute,
+    retrieval: str,
+    embedded_now: int,
+    history: list[dict] | None = None,
+) -> dict:
     """Generate from retrieved evidence, then keep the answer only if every check passes."""
-    generation = route.generator.generate(build_qa_prompt(question, evidence), schema=QA_SCHEMA, operation="generate_answer")
+    generation = route.generator.generate(
+        build_qa_prompt(question, evidence, history), schema=QA_SCHEMA, operation="generate_answer"
+    )
     try:
         parsed = QAResponse.model_validate_json(parsed_json(generation.text))
     except (ValidationError, json.JSONDecodeError) as exc:

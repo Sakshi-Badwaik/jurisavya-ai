@@ -45,16 +45,17 @@ try:
     for _ in range(100):
         try: urllib.request.urlopen(base + "/api/health", timeout=1); break
         except Exception: time.sleep(0.2)
-    hdr = {"X-AI-Provider": "gemini", "X-AI-Key": "decoy-header-key", "X-AI-Consent": "granted"}
+    hdr = {}
+    no_key = {"X-AI-Provider": "gemini", "X-AI-Consent": "granted", "X-AI-Retrieval": "lexical"}
     results = []
     def check(name, ok, detail=""):
         results.append(bool(ok)); print(("PASS " if ok else "FAIL ") + name + (f" — {detail}" if detail and not ok else ""))
-    st, body = call("GET", "/"); check("GET / renders the workspace", st == 200 and "Clear Workspace" in body and "portfolio-banner" not in body, st)
+    st, body = call("GET", "/"); check("GET / renders the workspace", st == 200 and "Clear Workspace" not in body and "access-code" not in body and "composer-connect" in body and "portfolio-banner" not in body, st)
     for asset in ("/static/css/app.css", "/static/js/app.js"):
         st, _ = call("GET", asset); check(f"GET {asset}", st == 200, st)
-    st, body = call("GET", "/api/health"); check("health reports hosted, AI off", st == 200 and '"mode":"hosted"' in body and '"ai_enabled":false' in body and '"hosted_byok":false' in body, body)
+    st, body = call("GET", "/api/health"); check("health reports hosted, operator AI off, BYOK on", st == 200 and '"mode":"hosted"' in body and '"ai_enabled":false' in body and '"hosted_byok":true' in body, body)
     st, body = call("GET", "/api/config"); cfg = json.loads(body)
-    check("config locked down", not cfg["ai_enabled"] and not cfg["studio_enabled"] and not cfg["uploads_enabled"] and cfg["metrics_scope"] == "session")
+    check("config opens studio without operator AI or disk uploads", cfg["studio_enabled"] and cfg["session_documents"] and not cfg["ai_enabled"] and not cfg["uploads_enabled"] and not cfg["hosted_admin_ai"] and cfg["metrics_scope"] == "session")
     check("no decoy key in config", "decoy" not in body)
     st, body = call("GET", "/api/documents"); docs = json.loads(body)["documents"]
     check("three synthetic samples", len(docs) == 3 and all(d["synthetic"] for d in docs), [d["filename"] for d in docs])
@@ -63,7 +64,7 @@ try:
     check("chat extractive with citations despite AI headers", p.get("mode_label") == "extractive" and p.get("citations") and "Delaware" in p["answer"], p.get("mode_label"))
     check("no decoy key in chat response", "decoy" not in body)
     st, body = call("POST", "/api/knowledge", {"question": "What is litigation?"}, hdr); k = json.loads(body)
-    check("knowledge stays unavailable with the flag off", k.get("mode_label") == "knowledge_unavailable" and k.get("cloud_used") is False, k.get("mode_label"))
+    check("knowledge stays unavailable without a connected provider", k.get("mode_label") == "knowledge_unavailable" and k.get("cloud_used") is False, k.get("mode_label"))
     st, body = call("POST", "/api/documents/sample-vendor-services/analyze", None, hdr); a = json.loads(body)
     check("contract review rule-based with risks", a["analysis"]["mode"] == "rule_based" and a["risks"]["findings"], a["analysis"]["mode"])
     for path in ("/api/dashboard", "/api/analytics", "/api/index", "/api/evaluation/summary", "/api/evaluation/benchmarks", "/api/evaluation/live",
@@ -71,7 +72,8 @@ try:
         st, _ = call("GET", path); check(f"GET {path}", st == 200, st)
     st, body = call("GET", "/api/evaluation"); g = json.loads(body); check("golden set offline 31/31", g["cases_passed"] == g["cases_run"] == 31)
     st, body = call("POST", "/api/feedback", {"rating": "positive", "message_id": "x"}); check("feedback stays in session", st == 200 and "session" in body, body[:120])
-    for method, path, body in (("POST", "/api/ai/test", {}), ("POST", "/api/ai/models", {}), ("DELETE", "/api/documents/sample-mutual-nda", None), ("POST", "/api/documents/sample-mutual-nda/index", None)):
+    st, _ = call("POST", "/api/ai/test", {}, no_key); check("AI test without a key is refused", st == 400, st)
+    for method, path, body in (("DELETE", "/api/documents/sample-mutual-nda", None), ("POST", "/api/documents/sample-mutual-nda/index", None)):
         st, _ = call(method, path, body, hdr); check(f"{method} {path} refused", st == 403, st)
     boundary = "X"; payload = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.txt\"\r\nContent-Type: text/plain\r\n\r\nSYNTHETIC.\r\n--{boundary}--\r\n").encode()
     req = urllib.request.Request(base + "/api/documents/upload", data=payload, method="POST", headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})

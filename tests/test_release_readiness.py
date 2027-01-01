@@ -126,33 +126,42 @@ def test_hosted_ignores_environment_overrides(hosted_openrouter):
     client, settings, db = hosted_openrouter
     assert settings.mode == "hosted" and settings.ai_enabled is False
     config = client.get("/api/config").json()
-    assert config["ai_enabled"] is False and config["studio_enabled"] is False and config["uploads_enabled"] is False
+    assert config["ai_enabled"] is False and config["studio_enabled"] is True and config["uploads_enabled"] is False
+    assert config["session_documents"] is True and config["hosted_admin_ai"] is False
     assert config["metrics_scope"] == "session"
     assert "env-key" not in json.dumps(config)
     assert not db.exists()
 
 
-def test_hosted_ignores_ai_headers_and_answers_extractively(hosted_openrouter):
-    client, _settings, db = hosted_openrouter
-    payload = client.post("/api/chat", json={"document_id": "sample-mutual-nda", "question": "What is the governing law?"}, headers=OVERRIDE_HEADERS).json()
+def test_hosted_ignores_operator_keys_and_answers_extractively_without_a_user_key(hosted_openrouter):
+    client, settings, db = hosted_openrouter
+    assert settings.openrouter_api_key == "" and settings.gemini_api_key == ""
+    payload = client.post("/api/chat", json={"document_id": "sample-mutual-nda", "question": "What is the governing law?"}).json()
     assert payload["mode_label"] == "extractive" and payload["citations"]
     assert payload["persisted"] is False
-    review = client.post("/api/documents/sample-vendor-services/analyze", headers=OVERRIDE_HEADERS)
+    refused = client.post("/api/chat", json={"document_id": "sample-mutual-nda", "question": "What is the governing law?"}, headers=OVERRIDE_HEADERS)
+    assert refused.status_code == 400 and "lexical" in refused.json()["detail"]
+    review = client.post("/api/documents/sample-vendor-services/analyze")
     assert review.status_code == 200 and review.json()["analysis"]["mode"] == "rule_based"
     assert review.json()["risks"]["findings"]
     assert not db.exists()
 
 
 @pytest.mark.parametrize("method, path", [
-    ("post", "/api/ai/test"),
-    ("post", "/api/ai/models"),
     ("post", "/api/documents/sample-mutual-nda/index"),
     ("delete", "/api/documents/sample-mutual-nda"),
 ])
-def test_hosted_refuses_studio_and_writes(hosted_openrouter, method, path):
+def test_hosted_refuses_disk_writes(hosted_openrouter, method, path):
     client, _settings, _db = hosted_openrouter
     response = getattr(client, method)(path, headers=OVERRIDE_HEADERS, **({"json": {}} if method == "post" else {}))
     assert response.status_code == 403
+
+
+def test_hosted_studio_rejects_a_keyless_request_before_any_provider_call(hosted_openrouter):
+    client, _settings, _db = hosted_openrouter
+    response = client.post("/api/ai/test", headers={**OVERRIDE_HEADERS, "X-AI-Retrieval": "lexical", "X-AI-Key": ""})
+    assert response.status_code == 400
+    assert "env-key" not in response.text
 
 
 def test_hosted_refuses_uploads(hosted_openrouter):
@@ -176,4 +185,4 @@ def test_hosted_page_discloses_temporary_documents(hosted_openrouter):
     client, _settings, _db = hosted_openrouter
     html = client.get("/").text
     assert 'id="portfolio-banner"' not in html
-    assert "not stored on the server and live only in this tab" in html
+    assert "not stored on the server" in html and "not synced" in html and "API key" in html

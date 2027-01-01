@@ -15,7 +15,7 @@ def client_host(request: Request) -> str | None:
 
 
 def is_authorized(request: Request) -> bool:
-    """True locally, or with the correct workspace access code. A wrong code is rejected and counted."""
+    """True in local mode, where an operator key may be used. Hosted mode is never authorized for operator keys."""
     return access.check(request.app.state.ctx.settings, request.headers, client_host(request))
 
 

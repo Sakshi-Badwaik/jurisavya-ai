@@ -148,7 +148,8 @@ def test_v11_ui_removals(client):
         'id="readiness"', 'id="report-links"', "Evaluation reports", "Reset demo", "Hosted demo", "AI Model Studio",
     ):
         assert removed not in html, removed
-    assert "Clear Workspace" in html and "Talk to Agent" in html and "Talk to Document" in html
+    assert "Clear Workspace" not in html and "access-code" not in html and "overview-mode" not in html
+    assert "Talk to Agent" in html and "Talk to Document" in html and "composer-provider" in html
     assert "not a substitute for advice" in html  # concise disclosure kept in Responsible AI
 
 
@@ -156,7 +157,8 @@ def test_hosted_config_hides_studio_and_uploads(hosted_client):
     test_client, _db = hosted_client
     config = test_client.get("/api/config").json()
     assert config["mode"] == "hosted"
-    assert config["studio_enabled"] is False and config["uploads_enabled"] is False and config["ai_enabled"] is False
+    assert config["studio_enabled"] is True and config["uploads_enabled"] is False and config["ai_enabled"] is False
+    assert config["session_documents"] is True and config["hosted_byok"] is True and config["hosted_admin_ai"] is False
 
 
 def test_pages_use_no_inline_script_or_style():
@@ -172,6 +174,9 @@ def test_frontend_never_renders_html_strings_or_stores_keys():
     assert {key.strip() for _store, key in writes} <= {"ONBOARDING_KEY", '"jurisavya.session.v1"'}
     assert "document.cookie" not in APP_JS
     assert not re.search(r"[?&](key|api_key|token)=", APP_JS)
+    assert "indexedDB.open" in APP_JS
+    saved = APP_JS[APP_JS.index("function persistableWorkspace"):APP_JS.index("async function persistWorkspace")]
+    assert "X-AI-Key" not in saved and "apiKey" not in saved and "key:" not in saved
 
 
 def test_no_tls_verification_is_disabled_anywhere():

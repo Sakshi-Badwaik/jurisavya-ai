@@ -91,50 +91,52 @@ def _held(client):
 # Configuration and access control
 
 
-def test_short_or_missing_token_keeps_public_lockdown(tmp_path, monkeypatch):
-    client, settings, _http = _app(monkeypatch, tmp_path, token="too-short", admin="true")
+def test_short_or_missing_token_does_not_lock_the_public_workspace(tmp_path, monkeypatch):
+    client, settings, http = _app(monkeypatch, tmp_path, token="too-short", admin="true")
     with client:
         config = client.get("/api/config").json()
-        assert settings.workspace_protected is False and settings.gemini_api_key == "" and settings.openrouter_api_key == ""
-        assert config["studio_enabled"] is False and config["session_documents"] is False
-        assert _upload(client).status_code == 403
-        assert client.post("/api/workspace/access", headers=AUTH).status_code == 403
+        assert settings.workspace_protected is False and settings.hosted_admin_ai is False
+        assert settings.gemini_api_key == "" and settings.openrouter_api_key == ""
+        assert config["studio_enabled"] is True and config["session_documents"] is True
+        assert config["uploads_enabled"] is False and config["ai_enabled"] is False
+        assert _upload(client, headers={}).status_code == 200
+        assert client.post("/api/workspace/access", headers=AUTH).status_code == 404
+        assert http.calls == []
 
 
-def test_operator_keys_load_only_with_token_and_admin_flag(tmp_path, monkeypatch):
-    _client, settings, _http = _app(monkeypatch, tmp_path)
-    assert settings.workspace_protected and settings.gemini_api_key == "" and settings.openrouter_api_key == ""
+def test_operator_keys_never_load_for_hosted_visitors(tmp_path, monkeypatch):
     _client, settings, _http = _app(monkeypatch, tmp_path, admin="true")
-    assert settings.hosted_admin_ai and settings.openrouter_api_key == ADMIN_OR_KEY
-    assert settings.ai_enabled is False  # no public default route
+    assert settings.hosted_admin_ai is False and settings.workspace_protected is False
+    assert settings.gemini_api_key == "" and settings.openrouter_api_key == ""
+    assert settings.ai_enabled is False
 
 
-def test_protected_config_never_exposes_secrets(ws):
+def test_public_config_never_exposes_secrets(ws):
     client, _http, _db = ws
     body = client.get("/api/config").text + client.get("/api/health").text + client.get("/").text
     assert TOKEN not in body and ADMIN_OR_KEY not in body and ADMIN_GEMINI_KEY not in body
     config = json.loads(client.get("/api/config").text)
-    assert config["workspace_protected"] and config["session_documents"] and config["studio_enabled"]
+    assert config["workspace_protected"] is False and config["session_documents"] and config["studio_enabled"]
+    assert config["hosted_admin_ai"] is False
     assert config["uploads_enabled"] is False  # server-side storage stays off
 
 
-def test_unlock_checks_code_and_limits_wrong_attempts(ws):
+def test_access_code_endpoint_is_gone(ws):
     client, _http, _db = ws
-    assert client.post("/api/workspace/access").status_code == 401
-    assert client.post("/api/workspace/access", headers={"X-Workspace-Token": "wrong-code"}).status_code == 401
-    ok = client.post("/api/workspace/access", headers=AUTH)
-    assert ok.status_code == 200 and ok.json()["authorized"] is True and TOKEN not in ok.text
-    codes = [client.post("/api/workspace/access", headers={"X-Workspace-Token": f"bad-{i}"}).status_code for i in range(12)]
-    assert codes[-1] == 429
+    assert client.post("/api/workspace/access").status_code == 404
+    assert client.post("/api/workspace/access", headers=AUTH).status_code == 404
+    assert client.post("/api/workspace/access", headers={"X-Workspace-Token": "wrong-code"}).status_code == 404
 
 
 # Session documents
 
 
-def test_upload_requires_the_access_code(ws):
-    client, _http, _db = ws
-    assert _upload(client, headers={}).status_code == 401
-    assert _upload(client, headers={"X-Workspace-Token": "nope"}).status_code == 401
+def test_upload_does_not_require_an_access_code(ws):
+    client, _http, db = ws
+    response = _upload(client, headers={})
+    assert response.status_code == 200, response.text
+    assert response.json()["stored"] is False
+    assert not db.exists()
 
 
 @pytest.mark.parametrize("name", ["mutual-nda.pdf", "vendor-services-agreement.docx", "employment-agreement.txt"])
@@ -188,7 +190,8 @@ def test_contract_and_risk_analysis_on_session_document(ws):
 def test_session_requests_need_code_and_reject_tampering(ws):
     client, _http, _db = ws
     document = _held(client)
-    assert client.post("/api/session/chat", json={"question": "Parties?", "document": document}).status_code == 401
+    open_chat = client.post("/api/session/chat", json={"question": "What are the payment terms?", "document": document})
+    assert open_chat.status_code == 200 and open_chat.json()["abstained"] is False
     bad_id = {**document, "id": "../../etc/passwd"}
     assert client.post("/api/session/risks", json={"document": bad_id}, headers=AUTH).status_code == 422
     huge = {**document, "chunks": [{"chunk_index": i, "text": "a" * 20000} for i in range(80)]}
@@ -209,10 +212,13 @@ def test_documents_are_isolated_between_requests(ws):
 # AI routing in the protected workspace
 
 
-def test_byok_requires_code_when_public_byok_is_off(ws):
+def test_byok_works_without_an_access_code(ws):
     client, http, _db = ws
+    http.chat = [(200, or_payload({"in_scope": True, "answer": "Indemnification is a promise by one party to cover certain kinds of loss caused by the other. The scope depends on the contract and differs between jurisdictions."}))]
     response = client.post("/api/knowledge", json={"question": "What is indemnification?"}, headers=studio("openrouter", key=USER_KEY, model=FREE_MODEL))
-    assert response.status_code == 401 and http.calls == []
+    assert response.status_code == 200, response.text
+    assert http.calls[0]["headers"]["Authorization"] == f"Bearer {USER_KEY}"
+    assert ADMIN_OR_KEY not in response.text
 
 
 def test_talk_to_agent_sends_history_but_no_document(ws):
@@ -260,36 +266,32 @@ def test_workspace_key_needs_admin_flag(ws):
     assert response.status_code == 400 and "own API key" in response.json()["detail"] and http.calls == []
 
 
-def test_workspace_key_is_used_only_with_the_code(ws_admin):
+def test_operator_key_is_never_used_even_when_admin_flags_are_set(ws_admin):
     client, http = ws_admin
-    providers = client.get("/api/ai/providers").json()
+    providers = client.get("/api/ai/providers", headers=AUTH).json()
     assert all(item["admin_key_configured"] is False for item in providers["providers"])
-    no_code = client.post("/api/knowledge", json={"question": "What is an NDA?"}, headers=studio("openrouter", key=None, model=FREE_MODEL))
-    assert no_code.status_code == 401 and http.calls == []
-    assert all(item["admin_key_configured"] for item in client.get("/api/ai/providers", headers=AUTH).json()["providers"])
-    http.chat = [(200, or_payload({"in_scope": True, "answer": "A non-disclosure agreement is a contract in which parties agree to keep shared information confidential."}))]
-    ok = client.post("/api/knowledge", json={"question": "What is an NDA?"}, headers={**AUTH, **studio("openrouter", key=None, model=FREE_MODEL)})
-    assert ok.status_code == 200 and ok.json()["key_source"] == "admin"
-    assert http.calls[0]["headers"]["Authorization"] == f"Bearer {ADMIN_OR_KEY}"
-    assert ADMIN_OR_KEY not in ok.text
+    refused = client.post("/api/knowledge", json={"question": "What is an NDA?"}, headers={**AUTH, **studio("openrouter", key=None, model=FREE_MODEL)})
+    assert refused.status_code == 400 and http.calls == []
+    assert ADMIN_OR_KEY not in refused.text and ADMIN_GEMINI_KEY not in refused.text
 
 
-def test_workspace_gemini_key_for_document_answers(ws_admin):
+def test_hosted_gemini_answers_use_the_visitor_key(ws_admin):
     client, http = ws_admin
     document = _held(client)
-    chunk = document["chunks"][0]["text"]
     quote = "The Customer shall pay each invoice within thirty (30) days of receipt."
-    assert quote in chunk
     http.gemini = [(200, gemini_payload({"abstain": False, "answer": "Each invoice is due within thirty (30) days of receipt.", "citations": [{"chunk_id": f"{document['id']}_c0", "excerpt": quote}]}))]
     response = client.post(
         "/api/session/chat",
-        json={"question": "What are the payment terms?", "document": document},
-        headers={**AUTH, **studio("gemini", key=None, model="gemini-3.5-flash-lite")},
+        json={"question": "What are the payment terms?", "document": document, "history": [{"role": "user", "content": "We were discussing invoices."}, {"role": "assistant", "content": "The document mentions invoices."}]},
+        headers=studio("gemini", key="visitor-gemini-key-0123456789", model="gemini-3.5-flash-lite"),
     )
     assert response.status_code == 200, response.text
     payload = response.json()
-    assert payload["mode_label"] == "cloud_ai" and payload["key_source"] == "admin" and payload["citations"]
-    assert http.calls[0]["headers"]["x-goog-api-key"] == ADMIN_GEMINI_KEY and ADMIN_GEMINI_KEY not in response.text
+    assert payload["mode_label"] == "cloud_ai" and payload["key_source"] == "user" and payload["citations"]
+    assert http.calls[0]["headers"]["x-goog-api-key"] == "visitor-gemini-key-0123456789"
+    sent = json.dumps(http.calls[0]["json"])
+    assert "We were discussing invoices." in sent and "visitor-gemini-key" not in response.text
+    assert ADMIN_GEMINI_KEY not in response.text and ADMIN_GEMINI_KEY not in sent
 
 
 def test_provider_failure_falls_back_to_quotes(ws):

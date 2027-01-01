@@ -14,6 +14,7 @@ import uuid
 from pydantic import BaseModel, ValidationError
 
 from prompts.knowledge import KNOWLEDGE_SCHEMA, build_knowledge_prompt
+from services.history import MAX_HISTORY_TURNS, bound_turns
 from services import observability
 from services.chat_service import _attach_usage
 from services.errors import DocumentError, GatewayError
@@ -23,12 +24,10 @@ from services.textutil import is_injection
 
 SCOPE_LABEL = "General legal information. Not derived from your documents. Not legal advice."
 NEEDS_PROVIDER = (
-    "Talk to Agent needs a connected AI provider. Connect Gemini or OpenRouter in AI Settings, "
+    "Talk to Agent needs a connected AI provider. Connect one in AI Settings, "
     "or switch to Talk to Document to ask about a document."
 )
 OUT_OF_SCOPE = "Talk to Agent answers general legal questions. This question is outside that scope."
-MAX_HISTORY_TURNS = 12
-MAX_HISTORY_CHARS = 12000
 WITHHELD = (
     "The model's explanation was withheld because it {reason}. Jurisavya AI cannot verify that, "
     "so it does not show it. Try asking about the concept in general terms."
@@ -59,7 +58,7 @@ def explain(ctx, question: str, route, history: list[dict] | None = None) -> dic
         raise DocumentError("Enter a question.")
     if len(question) > 2000:
         raise DocumentError("The question is too long.")
-    history = _bounded_history(history or [])
+    history = bound_turns(history)
     started = time.perf_counter()
     with observability.collect() as events:
         result = _answer(question, route, history)
@@ -86,20 +85,6 @@ def explain(ctx, question: str, route, history: list[dict] | None = None) -> dic
     if ctx.settings.mode == "local" and ctx.repo.writes_enabled and events:
         ctx.repo.add_ai_events(events, source="knowledge", request_id=request_id, document_id=None)
     return result
-
-
-def _bounded_history(history: list[dict]) -> list[dict]:
-    """Keep the most recent turns within a character budget. Older turns are dropped, not summarized."""
-    kept, used = [], 0
-    for turn in reversed(history[-MAX_HISTORY_TURNS:]):
-        content = str(turn.get("content") or "").replace("\x00", "").strip()
-        if not content or turn.get("role") not in {"user", "assistant"}:
-            continue
-        if used + len(content) > MAX_HISTORY_CHARS:
-            break
-        kept.append({"role": turn["role"], "content": content})
-        used += len(content)
-    return list(reversed(kept))
 
 
 def _answer(question: str, route, history: list[dict] | None = None) -> dict:

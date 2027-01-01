@@ -1,7 +1,7 @@
-"""Session documents: parsed on upload, held in browser memory, and sent back with each request.
+"""Session documents: parsed on upload, held in the browser, and sent back with each request.
 
 Nothing here writes to disk or to shared server memory, so it works on stateless serverless
-instances. In hosted mode every route needs the workspace access code.
+instances. Hosted uploads are rate limited and are not stored on the server.
 """
 
 from __future__ import annotations
@@ -17,10 +17,12 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 from database.session_repository import SessionRepository
 from routes.contracts import analysis_payload, risk_payload
+from routes.chat import Turn
 from routes.deps import client_host, get_ctx, get_route
 from routes.documents import _public, _public_chunk
-from services import access
+from services import rate_limit
 from services.chat_service import ask
+from services.knowledge import MAX_HISTORY_TURNS
 from services.document_parser import validate_filename
 from services.errors import DocumentError
 from services.ingest import prepare_document
@@ -83,20 +85,28 @@ class SessionDocument(BaseModel):
 class SessionChat(BaseModel):
     question: str = Field(min_length=1, max_length=4000)
     document: SessionDocument
+    history: list[Turn] = Field(default_factory=list, max_length=MAX_HISTORY_TURNS)
 
 
 class SessionAnalyze(BaseModel):
     document: SessionDocument
 
 
-def _require(request: Request, ctx) -> None:
-    access.require(ctx.settings, request.headers, client_host(request), "upload documents")
+def _limit_upload(request: Request, ctx) -> None:
+    """Per-instance cap on public parse requests. It does not replace a platform firewall."""
+    if not ctx.settings.hosted:
+        return
+    rate_limit.check(
+        "upload:" + rate_limit.client_id(request.headers, client_host(request)),
+        ctx.settings.hosted_ai_requests_per_minute,
+        message="Too many document uploads from this connection. Try again shortly.",
+    )
 
 
 @router.post("/documents/parse")
 async def parse_document(request: Request, ctx=Depends(get_ctx), file: UploadFile = File(...)):
     """Validate and parse one file. The result is returned to the browser and not kept."""
-    _require(request, ctx)
+    _limit_upload(request, ctx)
     limit = ctx.settings.max_upload_bytes
     data = await file.read(limit + 1)
     if len(data) > limit:
@@ -119,21 +129,21 @@ async def parse_document(request: Request, ctx=Depends(get_ctx), file: UploadFil
 
 @router.post("/chat")
 def session_chat(body: SessionChat, request: Request, ctx=Depends(get_ctx), route=Depends(get_route)):
-    _require(request, ctx)
+    del request
     scoped = _scoped(ctx, body.document)
-    return ask(scoped, body.question, body.document.id, None, route=route)
+    return ask(scoped, body.question, body.document.id, None, route=route, history=[turn.model_dump() for turn in body.history])
 
 
 @router.post("/analyze")
 def session_analyze(body: SessionAnalyze, request: Request, ctx=Depends(get_ctx), route=Depends(get_route)):
-    _require(request, ctx)
+    del request
     document, chunks = _rebuild(body.document)
     return analysis_payload(_scoped(ctx, body.document, (document, chunks)), document, chunks, route)
 
 
 @router.post("/risks")
 def session_risks(body: SessionAnalyze, request: Request, ctx=Depends(get_ctx)):
-    _require(request, ctx)
+    del request
     document, chunks = _rebuild(body.document)
     return risk_payload(ctx, document, chunks)
 

@@ -554,17 +554,19 @@ def test_contract_review_through_openrouter_is_verified(client):
 # Hosted mode
 
 
-def test_hosted_mode_disables_studio_and_ignores_studio_headers(hosted_client, monkeypatch):
+def test_hosted_mode_accepts_a_user_key_and_ignores_the_operator_key(hosted_client, monkeypatch):
     client, database_path = hosted_client
     http = FakeHTTP(chat=[(200, or_payload("OK"))], models={"data": []})
     client.app.state.ctx.http = http
-    assert client.get("/api/config").json()["studio_enabled"] is False
-    assert client.get("/api/ai/providers").status_code == 403
-    assert client.post("/api/ai/models", headers=studio()).status_code == 403
-    assert client.post("/api/ai/test", headers=studio()).status_code == 403
-    answer = _ask(client, "sample-mutual-nda", studio()).json()
-    assert answer["mode_label"] == "extractive" and answer["cloud_used"] is False
-    assert http.calls == []
+    assert client.get("/api/config").json()["studio_enabled"] is True
+    providers = client.get("/api/ai/providers")
+    assert providers.status_code == 200
+    assert all(item["admin_key_configured"] is False for item in providers.json()["providers"])
+    assert client.post("/api/ai/test", headers=studio(key=None)).status_code == 400
+    tested = client.post("/api/ai/test", headers=studio())
+    assert tested.status_code == 200, tested.text
+    assert http.calls[0]["headers"]["Authorization"] == f"Bearer {USER_KEY}"
+    assert ADMIN_KEY not in tested.text
     assert database_path.exists() is False
 
     from config import load_settings
@@ -573,5 +575,8 @@ def test_hosted_mode_disables_studio_and_ignores_studio_headers(hosted_client, m
     monkeypatch.setenv("AI_ENABLED", "true")
     monkeypatch.setenv("AI_PROVIDER", "openrouter")
     monkeypatch.setenv("OPENROUTER_API_KEY", ADMIN_KEY)
+    monkeypatch.setenv("HOSTED_ADMIN_AI_ENABLED", "true")
+    monkeypatch.setenv("WORKSPACE_ACCESS_TOKEN", "test-workspace-access-code-0123456789")
     settings = load_settings()
     assert settings.hosted and settings.ai_enabled is False and settings.openrouter_api_key == ""
+    assert settings.hosted_admin_ai is False and settings.workspace_protected is False

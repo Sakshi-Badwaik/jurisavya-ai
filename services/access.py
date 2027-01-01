@@ -1,50 +1,27 @@
-"""Workspace access code for the hosted deployment.
+"""Who may use an operator key.
 
-The code arrives in a request header from browser memory and is compared in constant time.
-Local mode is always authorized. A hosted deployment without WORKSPACE_ACCESS_TOKEN has no
-authorized visitors, so uploads and operator keys stay off for everyone.
+Local mode may. Hosted mode never does, with or without a workspace access code.
+Public bring-your-own-key requests are authorized separately and always use the caller's key.
 """
 
 from __future__ import annotations
 
-import hashlib
-import hmac
-
-from services import rate_limit
 from services.errors import DocumentError
-
-HEADER_TOKEN = "x-workspace-token"
-FAILED_ATTEMPTS_PER_MINUTE = 10
-
-
-def _digest(value: str) -> bytes:
-    return hashlib.sha256(value.encode("utf-8")).digest()
 
 
 def is_authorized(settings, headers) -> bool:
-    if settings.mode == "local":
-        return True
-    expected = settings.workspace_access_token
-    supplied = (headers.get(HEADER_TOKEN) or "").strip()
-    if not expected or not supplied:
-        return False
-    return hmac.compare_digest(_digest(supplied), _digest(expected))
+    """True when this process may use operator keys. Headers are ignored."""
+    del headers
+    return settings.mode == "local"
 
 
 def check(settings, headers, client_host: str | None) -> bool:
-    """Authorize one request. A wrong code counts toward a per-client lockout; a missing code does not."""
-    if is_authorized(settings, headers):
-        return True
-    if settings.workspace_protected and (headers.get(HEADER_TOKEN) or "").strip():
-        client = "access:" + rate_limit.client_id(headers, client_host)
-        rate_limit.check(client, FAILED_ATTEMPTS_PER_MINUTE, message="Too many incorrect access codes. Wait a minute and try again.")
-        raise DocumentError("The workspace access code is not correct.", status_code=401)
-    return False
+    """Operator-key authorization for one request. A supplied access code is not accepted."""
+    del client_host
+    return is_authorized(settings, headers)
 
 
 def require(settings, headers, client_host: str | None, action: str) -> None:
     if check(settings, headers, client_host):
         return
-    if settings.workspace_protected:
-        raise DocumentError(f"Unlock the workspace in AI Settings to {action}.", status_code=401)
-    raise DocumentError(f"This public deployment does not allow visitors to {action}.", status_code=403)
+    raise DocumentError(f"This deployment does not allow visitors to {action}.", status_code=403)

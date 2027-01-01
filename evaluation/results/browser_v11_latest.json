@@ -1,7 +1,7 @@
 {
-  "finished_at": "2027-01-01T16:39:27Z",
-  "passed": 65,
-  "total": 65,
+  "finished_at": "2027-01-01T17:42:39Z",
+  "passed": 68,
+  "total": 68,
   "checks": [
     {
       "check": "protected: Sidebar has exactly the seven v1.1 items in order",
@@ -14,72 +14,37 @@
       "detail": "[]"
     },
     {
-      "check": "protected: Clear Workspace button is visible",
+      "check": "protected: Mode pill shows no provider until one is connected",
       "passed": true,
       "detail": ""
     },
     {
-      "check": "protected: Mode pill shows locked hosted workspace",
+      "check": "protected: Upload is available without an access code",
       "passed": true,
       "detail": ""
     },
     {
-      "check": "protected: Upload is hidden while locked",
+      "check": "protected: AI Settings has no access card",
       "passed": true,
       "detail": ""
     },
     {
-      "check": "protected: Library explains how to unlock uploads",
+      "check": "protected: Gemini is the default provider and the operator key is not offered",
       "passed": true,
       "detail": ""
     },
     {
-      "check": "protected: AI Settings shows the workspace access card",
+      "check": "protected: Charge notice is shown",
       "passed": true,
       "detail": ""
     },
     {
-      "check": "protected: Provider form is hidden while locked",
+      "check": "protected: Upload form is visible",
       "passed": true,
       "detail": ""
     },
     {
-      "check": "protected: Wrong access code is rejected",
-      "passed": true,
-      "detail": ""
-    },
-    {
-      "check": "protected: Correct access code unlocks the workspace",
-      "passed": true,
-      "detail": ""
-    },
-    {
-      "check": "protected: Access code field is cleared after unlocking",
-      "passed": true,
-      "detail": ""
-    },
-    {
-      "check": "protected: Provider form appears after unlocking",
-      "passed": true,
-      "detail": ""
-    },
-    {
-      "check": "protected: Workspace key option is offered after unlocking",
-      "passed": true,
-      "detail": ""
-    },
-    {
-      "check": "protected: Mode pill shows unlocked workspace",
-      "passed": true,
-      "detail": ""
-    },
-    {
-      "check": "protected: Upload form is visible after unlocking",
-      "passed": true,
-      "detail": ""
-    },
-    {
-      "check": "protected: Temporary-upload disclosure is shown",
+      "check": "protected: Upload disclosure says the server does not store the file",
       "passed": true,
       "detail": ""
     },
@@ -184,7 +149,32 @@
       "detail": ""
     },
     {
-      "check": "protected: Connection test sent key, consent, and access code in headers only",
+      "check": "protected: Gemini connection test succeeds (mocked)",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "protected: Gemini is connected beside OpenRouter",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "protected: Composer lists both connected providers",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "protected: Composer switches the active provider",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "protected: Composer switches back to Gemini",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "protected: Connection test sent the key and consent, and no access code",
       "passed": true,
       "detail": ""
     },
@@ -219,72 +209,97 @@
       "detail": ""
     },
     {
-      "check": "protected: Key, access code, and document text are not in storage, cookies, or URL",
+      "check": "protected: Key and document text are not in web storage, cookies, or the URL",
       "passed": true,
       "detail": ""
     },
     {
-      "check": "protected: Protected workspace: no horizontal overflow at 1440px",
+      "check": "protected: Refresh restores the upload and forgets the API key",
       "passed": true,
       "detail": ""
     },
     {
-      "check": "protected: Protected workspace: no horizontal overflow at 390px",
+      "check": "protected: Browser memory keeps the document and not the API key",
       "passed": true,
       "detail": ""
     },
     {
-      "check": "protected: Protected workspace: mobile navigation opens",
+      "check": "protected: Restored document is selected",
       "passed": true,
       "detail": ""
     },
     {
-      "check": "protected: Second browser starts locked with no uploads",
+      "check": "protected: Restored Talk to Document conversation is shown",
       "passed": true,
       "detail": ""
     },
     {
-      "check": "protected: Session routes refuse requests without the access code",
-      "passed": true,
-      "detail": "401"
-    },
-    {
-      "check": "protected: Clear Workspace removes uploads and conversations",
+      "check": "protected: Delete conversation clears that thread and keeps the document",
       "passed": true,
       "detail": ""
     },
     {
-      "check": "protected: Overview upload works and opens the library",
+      "check": "protected: Hosted workspace: no horizontal overflow at 1440px",
       "passed": true,
       "detail": ""
     },
     {
-      "check": "protected: Reload forgets uploads and locks the workspace",
+      "check": "protected: Hosted workspace: no horizontal overflow at 390px",
       "passed": true,
       "detail": ""
     },
     {
-      "check": "public: Public: AI Settings is hidden",
+      "check": "protected: Hosted workspace: mobile navigation opens",
       "passed": true,
       "detail": ""
     },
     {
-      "check": "public: Public: uploads are hidden",
+      "check": "protected: Second browser does not see this browser's upload",
       "passed": true,
       "detail": ""
     },
     {
-      "check": "public: Public: Talk to Agent is hidden",
+      "check": "protected: The server does not keep the uploaded document",
+      "passed": true,
+      "detail": "False"
+    },
+    {
+      "check": "protected: Delete document removes that upload and its conversation",
       "passed": true,
       "detail": ""
     },
     {
-      "check": "public: Public: mode pill is accurate",
+      "check": "protected: Remove saved browser data deletes the upload",
       "passed": true,
       "detail": ""
     },
     {
-      "check": "public: Public: library explains uploads are off",
+      "check": "protected: Refresh after removal does not restore the upload or a key",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "public: Public: AI Settings is available",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "public: Public: uploads are available",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "public: Public: Talk to Agent is available",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "public: Public: mode pill shows no connected provider",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "public: Public: Connect AI is shown before a provider is connected",
       "passed": true,
       "detail": ""
     },
@@ -314,7 +329,7 @@
       "detail": ""
     },
     {
-      "check": "local: Local: AI Settings visible without access code",
+      "check": "local: Local: AI Settings visible without an access card",
       "passed": true,
       "detail": ""
     },

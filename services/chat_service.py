@@ -19,7 +19,7 @@ def clean_id(value: str) -> str:
     return value
 
 
-def ask(ctx, question: str, document_id: str, conversation_id: str | None = None, route=None) -> dict:
+def ask(ctx, question: str, document_id: str, conversation_id: str | None = None, route=None, history=None) -> dict:
     question = (question or "").replace("\x00", "").strip()
     if not question:
         raise DocumentError("Enter a question.")
@@ -47,6 +47,7 @@ def ask(ctx, question: str, document_id: str, conversation_id: str | None = None
             repo=ctx.repo,
             document_id=document_id,
             route=route,
+            history=history,
         )
     result["ai_route"] = route.public() if route is not None else None
     result["latency_ms"] = int((time.perf_counter() - started) * 1000)

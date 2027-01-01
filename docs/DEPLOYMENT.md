@@ -125,7 +125,7 @@ Set `URL` to the deployment address and run:
 ```bash
 URL=https://jurisavya-ai.vercel.app
 curl -s "$URL/api/health"                                   # "mode":"hosted", "ai_enabled":false
-curl -s "$URL/api/config"                                   # studio_enabled, uploads_enabled, ai_enabled all false
+curl -s "$URL/api/config"                                   # hosted_byok true, uploads_enabled false, session_documents true, ai_enabled false, hosted_admin_ai false
 curl -s "$URL/api/documents" | grep -o '"id":"[^"]*"'       # the three sample ids
 curl -s -X POST "$URL/api/chat" -H 'Content-Type: application/json' \
   -d '{"document_id":"sample-mutual-nda","question":"What is the governing law?"}'   # extractive, quotes Delaware, has citations
@@ -138,26 +138,23 @@ curl -sI "$URL/static/css/app.css" | grep -i content-security-policy
 
 In a private browser window, check:
 
-- [ ] The mode label reads "Hosted demo · extractive" and the portfolio banner is visible.
-- [ ] The legal disclaimer is visible on every screen.
-- [ ] Overview, Legal Copilot, Document Library, Contract Intelligence, Risk Intelligence, AI Analytics, Model Benchmarking, and Responsible AI all open. AI Model Studio is absent.
+- [ ] The connection pill reads "No AI connected" until a visitor connects their own key. There is no access-code card and no "Current mode" line.
+- [ ] Overview, Legal Copilot, Document Library, Contract Intelligence, Risk Intelligence, AI Settings, and Responsible AI open. AI Analytics and Model Benchmarking stay absent.
 - [ ] A Copilot answer on the NDA quotes the governing-law clause and the citation expands.
 - [ ] "What is the weather on Mars?" returns Insufficient evidence.
-- [ ] Contract Intelligence and Risk Intelligence work on all three samples.
-- [ ] Model Benchmarking shows OpenRouter as "Not measured — network restricted".
-- [ ] The Library shows no upload area, delete button, or index button.
+- [ ] Contract Intelligence and Risk Intelligence work on the bundled samples.
+- [ ] The Library offers a session upload. Disk upload, delete, and index still return 403.
 - [ ] At 390 px width the menu works and nothing scrolls sideways.
 - [ ] The browser console shows no CSP errors.
 
 ## 7. Hosted security verification
 
-Each request below must be refused or ignored even though it supplies a fake key and consent:
+Do not send an API key in this smoke. A key plus consent reaches the provider. These checks stay on the server and make no provider call:
 
 ```bash
-H=(-H 'Content-Type: application/json' -H 'X-AI-Provider: gemini' -H 'X-AI-Key: fake-not-a-key' -H 'X-AI-Consent: granted')
-curl -s -o /dev/null -w '%{http_code}\n' -X POST "$URL/api/ai/test" "${H[@]}" -d '{}'         # 403
-curl -s -o /dev/null -w '%{http_code}\n' -X POST "$URL/api/ai/models" "${H[@]}" -d '{}'       # 403
-curl -s -X POST "$URL/api/chat" "${H[@]}" \
+curl -s -o /dev/null -w '%{http_code}\n' -X POST "$URL/api/ai/test" \
+  -H 'X-AI-Provider: gemini' -H 'X-AI-Consent: granted'                 # 400: no user key
+curl -s -X POST "$URL/api/chat" -H 'Content-Type: application/json' \
   -d '{"document_id":"sample-mutual-nda","question":"What is the governing law?"}' | grep -o '"mode_label":"[^"]*"'   # extractive
 printf 'x' > /tmp/smoke.txt
 curl -s -o /dev/null -w '%{http_code}\n' -X DELETE "$URL/api/documents/smoke-nonexistent-id"       # 403
@@ -178,18 +175,19 @@ Then confirm in the Vercel dashboard that the project has no API-key variables, 
 
 ## Before turning on anything more
 
-Public uploads and operator-funded cloud AI stay off. Each would need authentication, rate limits, abuse controls, a retention policy, and a provider data agreement first. Hosted bring-your-own-key is the one exception, built in v1.1 behind a flag that is off by default (next section).
+Disk uploads and operator-funded cloud AI stay off. Hosted bring-your-own-key is on for every visitor. There is no access code.
 
-## Hosted bring-your-own-key (v1.1)
+## Hosted bring-your-own-key (v1.2)
 
-### What the flag changes
+### What hosted mode does
 
-`HOSTED_BYOK_ENABLED=true` in a hosted deployment turns on AI Model Studio and the General Legal Knowledge mode for keys that visitors enter themselves. Everything else in "Why hosted mode is safe to publish" still holds, with these exceptions:
+Hosted mode accepts a visitor's own key for AI Settings, Talk to Agent, and Talk to Document. `HOSTED_BYOK_ENABLED` is not required. Everything else in "Why hosted mode is safe to publish" still holds, with these exceptions:
 
-- Requests that carry the user's provider, key, and consent headers reach Gemini or OpenRouter. Requests without them stay extractive.
-- The operator's keys are never used. In hosted mode `GEMINI_API_KEY` and `OPENROUTER_API_KEY` are not loaded, and a Studio request without a user key is refused with 400.
-- Retrieval is lexical only. The hosted bundle has no vector index, and embedding every chunk on every question would be slow and would spend the user's quota. Semantic retrieval is refused with 400.
-- Free-only OpenRouter, consent, the key format check, provider endpoint allowlists (the gateways only call `generativelanguage.googleapis.com` and `openrouter.ai`), secret redaction, and the extractive fallback are unchanged.
+- Requests that carry the visitor's provider, key, and consent headers reach that provider. Requests without them stay extractive. Talk to Agent says a provider is required.
+- The operator's keys are never used. In hosted mode no provider key from the environment is loaded, including when `WORKSPACE_ACCESS_TOKEN` or `HOSTED_ADMIN_AI_ENABLED` is set. A request without a user key is refused with 400 before any provider call.
+- Retrieval is lexical only. Semantic retrieval is refused with 400.
+- OpenRouter free-only mode, consent, the key format check, fixed provider endpoints, secret redaction, and the extractive fallback stay on. Supported providers are Gemini, OpenRouter, OpenAI, Anthropic, Groq, DeepSeek, Mistral, Together, xAI, Cerebras, and Hugging Face.
+- Session document parse (`POST /api/session/documents/parse`) returns text to the browser and writes nothing. It is rate limited per client per instance. Disk upload, delete, and index still return 403.
 - AI requests are limited per client IP, per serverless instance (`HOSTED_AI_REQUESTS_PER_MINUTE`, default 10). Responses carry `Strict-Transport-Security` and, for `/api/`, `Cache-Control: no-store`.
 - Uploads, deletion, and indexing still return 403.
 
@@ -198,7 +196,7 @@ Public uploads and operator-funded cloud AI stay off. Each would need authentica
 | Requirement | Status |
 | --- | --- |
 | Operator keys never exposed or used as a fallback | Met. Enforced in `config.py` and `services/ai_session.py`, covered by `tests/test_hosted_byok.py` |
-| User keys never persisted | Met for this code: memory-only in the tab, header per request, never logged, stored, or echoed by the app. **To verify:** whether Vercel's platform logs or any log drain capture request headers. Check Vercel's current logging documentation before enabling. |
+| User keys never persisted | Met for this code: memory-only in the tab, header per request, never logged, stored, put in IndexedDB, localStorage, sessionStorage, or URLs, or echoed by the app. **To verify:** whether Vercel's platform logs or any log drain capture request headers. Check Vercel's current logging documentation before deploying. |
 | Transport | HTTPS is enforced by Vercel. HSTS and `no-store` are added by the app. The CSP allows only same-origin scripts, styles, and requests. |
 | Cross-site use of a visitor's key | Low. Keys are sent in custom headers that another site cannot add without a CORS preflight, and the app sends no CORS headers. |
 | Rate limiting | **Blocker for public use.** The built-in limit lives in process memory, so it is per instance and resets when an instance recycles. It is not distributed protection. A distributed limit needs either Vercel Firewall rate-limit rules (check availability on your plan) or an external store, which this project does not add. |
@@ -206,25 +204,24 @@ Public uploads and operator-funded cloud AI stay off. Each would need authentica
 | Function duration | Provider calls have a 60 s client timeout with up to two retries. A slow free model can exceed a short function limit and return a platform timeout instead of the labeled fallback. |
 | Provider data terms | Visitors accept their own provider's terms. Free tiers may log or train on submitted text; the consent text says so. |
 
-Recommendation: keep `HOSTED_BYOK_ENABLED` unset on production until the rate-limit and authentication decisions above are made. It can be enabled on a Preview deployment to review the experience.
+A shared operator key is not a safe default for public access. The preview should stay bring-your-own-key, with Gemini preselected and no key stored.
 
 ### Exact Vercel configuration changes
 
-Only when the owner approves enabling it:
+`vercel.json` is unchanged. When a preview is approved:
 
-1. **Settings → Environment Variables:** add `HOSTED_BYOK_ENABLED` = `true` (Preview only at first, Production later if approved).
-2. Optional: add `HOSTED_AI_REQUESTS_PER_MINUTE` with a value lower than 10 to tighten the per-instance limit.
-3. Keep `APP_MODE=hosted` and `AI_ENABLED=false`. Add no `GEMINI_API_KEY` or `OPENROUTER_API_KEY`; they are ignored in hosted mode, so they could only leak through dashboard access.
-4. Optional but recommended for public use: a Vercel Firewall rate-limit rule on `/api/chat`, `/api/knowledge`, `/api/ai/*`, and `/api/documents/*/analyze`.
-5. Redeploy, because environment variable changes apply only to new deployments.
-
-To turn it off, remove `HOSTED_BYOK_ENABLED` and redeploy, or roll back.
+1. Keep `APP_MODE=hosted` and `AI_ENABLED=false`.
+2. Do not set `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, or any other provider key. Hosted mode does not load them.
+3. Remove `HOSTED_BYOK_ENABLED`, `WORKSPACE_ACCESS_TOKEN`, and `HOSTED_ADMIN_AI_ENABLED` if they are present. They no longer gate the workspace and cannot enable operator keys.
+4. Optional: `HOSTED_AI_REQUESTS_PER_MINUTE` (default 10) for the per-instance limit.
+5. Optional: Vercel Firewall rate limits on `/api/chat`, `/api/knowledge`, `/api/ai/*`, `/api/session/*`, and `/api/documents/*/analyze`.
+6. Redeploy so environment changes apply. Do not deploy until the owner approves.
 
 ### Smoke tests with the flag on (no live AI call)
 
 ```bash
 curl -s "$URL/api/config" | grep -o '"hosted_byok":[a-z]*'      # true
-curl -s "$URL/api/ai/providers" | grep -o '"admin_key_configured":[a-z]*'   # false, twice
+curl -s "$URL/api/ai/providers" | grep -o '"admin_key_configured":true' || echo 'no operator keys'
 curl -s -o /dev/null -w '%{http_code}\n' -X POST "$URL/api/ai/test" \
   -H 'X-AI-Provider: openrouter' -H 'X-AI-Consent: granted'       # 400: needs the user's key
 curl -s -X POST "$URL/api/knowledge" -H 'Content-Type: application/json' \
@@ -233,14 +230,8 @@ curl -s -X POST "$URL/api/knowledge" -H 'Content-Type: application/json' \
 
 A live check with a real key is a separate, explicitly approved step.
 
-## Protected workspace (v1.1 sprint)
+## Access codes removed (v1.2)
 
-`WORKSPACE_ACCESS_TOKEN` (24+ random characters) turns the hosted site into a protected workspace. Visitors without the code get the public experience: bundled examples, extractive answers, rule-based review, no uploads, and no cloud AI. Visitors who enter the code in AI Settings get:
+`WORKSPACE_ACCESS_TOKEN` and `HOSTED_ADMIN_AI_ENABLED` are ignored. The workspace, session uploads, and bring-your-own-key AI are available without a code. Operator keys are never loaded in hosted mode.
 
-- **Temporary uploads.** `POST /api/session/documents/parse` validates and parses PDF, DOCX, or TXT (4 MB cap, under Vercel's 4.5 MB body limit) and returns the text and chunks to the browser. Nothing is written to disk or shared memory. Chat, analysis, and risk requests carry the chunks back (`/api/session/chat|analyze|risks`), where they are bounds-checked and hashed again. Refreshing the tab discards them.
-- **Their own key** for Talk to Agent, Talk to Document, and contract review.
-- **The operator's key**, only if `HOSTED_ADMIN_AI_ENABLED=true`. Without both variables the operator keys are not loaded in hosted mode. With them, a request without the correct code is refused before any provider call.
-
-The code is held in tab memory, sent as `X-Workspace-Token`, compared in constant time, and never stored or logged by the app. Wrong codes are limited to 10 per minute per client per instance.
-
-Limits to accept before enabling: anyone holding the code can spend the operator key's quota, and the per-minute limits are per instance, not global. Use a dedicated, spend-capped provider key (an OpenRouter key credit limit, or a Google Cloud API-key quota), rotate the code by changing the variable and redeploying, and add a Vercel Firewall rate-limit rule on `/api/` if your plan includes one.
+Session parse still returns text only to the requesting browser (4 MB cap). Chat, analysis, and risk requests carry the chunks back, where they are bounds-checked. The server does not write them. Optional browser memory (IndexedDB) can restore them on this device after a refresh; it never stores API keys and is not synced. Disk upload, delete, and index stay 403. Per-instance rate limits still apply and are not a global quota.

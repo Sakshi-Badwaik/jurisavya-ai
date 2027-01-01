@@ -52,7 +52,7 @@ KINDS = {
     "auth": (
         "connection",
         "Invalid credentials",
-        "The provider rejected the API key. Check the key in AI Model Studio, or the administrator key in .env.",
+        "The provider rejected the API key. Check the key in AI Settings, or the administrator key in .env.",
         ["test_connection", "change_provider", "continue_extractive"],
     ),
     "rate_limit": (
@@ -70,7 +70,7 @@ KINDS = {
     "model_unavailable": (
         "connection",
         "Model unavailable",
-        "The selected model is not available from the provider. Choose another free model.",
+        "The selected model is not available from the provider. Choose another model.",
         ["change_provider", "test_connection", "continue_extractive"],
     ),
     "request_rejected": (

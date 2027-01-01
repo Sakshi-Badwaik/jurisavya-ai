@@ -11,9 +11,11 @@ import re
 from dataclasses import dataclass
 
 from services.access import is_authorized
+from services.chat_gateway import ChatGateway
 from services.errors import DocumentError
 from services.llm_gateway import LLMGateway
 from services.openrouter_gateway import OpenRouterGateway, model_problem
+from services.providers import PROVIDER_IDS, get_provider, validate_model
 
 HEADER_PROVIDER = "x-ai-provider"
 HEADER_KEY = "x-ai-key"
@@ -23,9 +25,8 @@ HEADER_RETRIEVAL = "x-ai-retrieval"
 HEADER_LEXICAL = "x-ai-lexical-fallback"
 HEADER_MODE = "x-ai-mode"
 
-PROVIDERS = ("gemini", "openrouter")
+PROVIDERS = PROVIDER_IDS
 KEY_FORMAT = re.compile(r"^[\x21-\x7e]{8,512}$")
-GEMINI_MODEL_ID = re.compile(r"^gemini[a-z0-9.-]{1,80}$")
 
 
 @dataclass
@@ -97,9 +98,9 @@ def default_route(ctx) -> AIRoute:
 def resolve_route(ctx, headers) -> AIRoute:
     """Build the route for one request.
 
-    Hosted mode keeps AI off unless HOSTED_BYOK_ENABLED=true or the request carries the workspace
-    access code. Operator keys serve only requests with the access code, and only when
-    HOSTED_ADMIN_AI_ENABLED=true. There is no hosted default route without provider headers.
+    Hosted mode has no operator default. A hosted AI call needs the visitor's own key, consent,
+    and a supported provider. Local mode still uses the administrator `.env` route when no
+    provider header is present.
     """
     settings = ctx.settings
     provider = (headers.get(HEADER_PROVIDER) or "").strip().lower()
@@ -116,15 +117,12 @@ def resolve_route(ctx, headers) -> AIRoute:
 def studio_route(ctx, headers, provider: str) -> AIRoute:
     settings = ctx.settings
     if not settings.studio_enabled:
-        raise DocumentError("AI Settings are disabled in this public deployment.", status_code=403)
-    authorized = is_authorized(settings, headers)
-    if settings.hosted and not (settings.hosted_byok or authorized):
-        raise DocumentError("Unlock the workspace in AI Settings to use cloud AI.", status_code=401)
-    admin_key = settings.admin_key_for(provider) if authorized else ""
-    if provider not in PROVIDERS:
-        raise DocumentError("Choose Gemini or OpenRouter.")
+        raise DocumentError("AI Settings are disabled in this deployment.", status_code=403)
+    spec = get_provider(provider)
+    if spec is None:
+        raise DocumentError("Choose a supported provider.")
     if (headers.get(HEADER_CONSENT) or "").strip().lower() != "granted":
-        raise DocumentError("External AI requests need your consent in AI Model Studio.", status_code=428)
+        raise DocumentError("External AI requests need your consent in AI Settings.", status_code=428)
     key = (headers.get(HEADER_KEY) or "").strip()
     if key and not KEY_FORMAT.fullmatch(key):
         # The key is never echoed, even when it is malformed.
@@ -134,12 +132,15 @@ def studio_route(ctx, headers, provider: str) -> AIRoute:
     if retrieval not in {"semantic", "lexical"}:
         raise DocumentError("Retrieval must be semantic or lexical.")
     allow_lexical = (headers.get(HEADER_LEXICAL) or "").strip().lower() == "allowed"
+    authorized = is_authorized(settings, headers)
+    admin_key = settings.admin_key_for(provider) if authorized and not settings.hosted else ""
     if settings.hosted:
-        if not key and not admin_key:
+        if not key:
             raise DocumentError("Enter your own API key. This workspace has no shared key for this provider.")
         if retrieval != "lexical":
             # Hosted mode has no vector index to write to, and re-embedding every chunk per question is not viable.
             raise DocumentError("The hosted workspace uses lexical retrieval. Semantic retrieval is available when the project runs locally.")
+        admin_key = ""
 
     if provider == "openrouter":
         if key:
@@ -156,22 +157,17 @@ def studio_route(ctx, headers, provider: str) -> AIRoute:
             settings, api_key=key, model=model, key_source=key_source, client=ctx.http, retry_delay=_delay(ctx)
         )
         embedder = _admin_embedder(ctx) if retrieval == "semantic" else None
-    else:
-        model = model or settings.gemini_model
-        if not model or not GEMINI_MODEL_ID.fullmatch(model):
-            raise DocumentError("Choose a Gemini model id, for example gemini-3.5-flash-lite.")
+    elif provider == "gemini":
+        model = model or settings.gemini_model or spec.default_model
+        problem = validate_model(spec, model)
+        if problem:
+            raise DocumentError(problem)
         if key:
             key_source = "user"
             generator = LLMGateway(
                 settings, client=ctx.http, retry_delay=_delay(ctx), api_key=key, model=model, key_source="user"
             )
             embedder = generator if retrieval == "semantic" and settings.gemini_embedding_model else None
-        elif admin_key and settings.hosted:
-            key_source = "admin"
-            generator = LLMGateway(
-                settings, client=ctx.http, retry_delay=_delay(ctx), api_key=admin_key, model=model, key_source="admin"
-            )
-            embedder = None
         elif admin_key:
             key_source = "admin"
             generator = (
@@ -182,6 +178,18 @@ def studio_route(ctx, headers, provider: str) -> AIRoute:
             embedder = _admin_embedder(ctx) if retrieval == "semantic" else None
         else:
             raise DocumentError("Enter a Gemini API key, or set GEMINI_API_KEY with AI_ENABLED=true in .env.")
+    else:
+        model = model or spec.default_model
+        problem = validate_model(spec, model)
+        if problem:
+            raise DocumentError(problem)
+        if not key:
+            raise DocumentError(f"Enter your own {spec.label} API key.")
+        key_source = "user"
+        generator = ChatGateway(
+            settings, spec, api_key=key, model=model, key_source=key_source, client=ctx.http, retry_delay=_delay(ctx)
+        )
+        embedder = _admin_embedder(ctx) if retrieval == "semantic" else None
     return AIRoute(
         enabled=True,
         provider=provider,
