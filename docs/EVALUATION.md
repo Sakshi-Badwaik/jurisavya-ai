@@ -1,6 +1,13 @@
 # Evaluation
 
-Every score below was produced by a command in this workspace. None is estimated. There are three separate suites. They are never mixed.
+Every score below was produced by a command in this workspace. None is estimated. The suites below are kept separate, and the analytics screen shows them separately:
+- offline deterministic tests
+- mocked provider tests
+- offline dataset runs
+- live AI evaluation
+- human review
+
+Connection failures are reported apart from model-quality failures. A provider that could not be reached has no quality score.
 
 | Suite | Command | Network | Runs on dashboard refresh |
 | --- | --- | --- | --- |
@@ -9,6 +16,9 @@ Every score below was produced by a command in this workspace. None is estimated
 | Live comparison | `python -m evaluation.live_evaluation --live --subset core\|full` | Gemini | Never. The dashboard only reads the saved file. |
 | Provider comparison | `python -m evaluation.provider_comparison --live` | Gemini and OpenRouter | Never. Run once on 2027-01-01, with approval. |
 | Recorded-output replay | `python -m evaluation.replay_recorded` | None | No |
+| Release checks (pytest by category, plus golden set) | `python -m evaluation.release_checks` | None | Never. The dashboard reads `results/release_checks_latest.json`. |
+| Phase 5 dataset, dev split | `python -m evaluation.live_evaluation --dataset evaluation/phase5_dataset.json --subset full --split dev --save` | None | Never |
+| Phase 5 dataset, held-out split | same, with `--split heldout --confirm-heldout` | None | Never. Measure once per release. |
 
 Without `--live`, the live script runs the extractive arm only, makes no network call, and writes no file. The provider comparison without `--live` prints its plan and the embedding-cache status, and writes no result file.
 
@@ -17,13 +27,9 @@ Without `--live`, the live script runs the extractive arm only, makes no network
 - Cases: 31 run, 31 passed
 - Retrieval hit rate, answer correctness, citation correctness, abstention, risk precision, and risk recall: 100% each
 - LLM faithfulness: not measured. This suite does not call a model.
-- Pytest: 113 passed. That covers:
-  - 13 original tests
-  - 19 mocked Gemini tests
-  - 12 security tests
-  - 47 mocked OpenRouter and AI Model Studio tests
-  - 19 release checks: the four operating modes, disconnect, index reuse, conflicting clauses, and missing-clause wording
-  - 3 mocked provider-comparison tests
+- Pytest: 143 passed (`release_checks`, 2027-01-01):
+  - 52 offline deterministic tests, with no network. These include the release checks and the Phase 5 evidence-quality tests.
+  - 91 mocked provider tests: Gemini, OpenRouter, AI Model Studio, provider comparison, and provider failures. HTTP is replaced with fixed responses. These tests check handling, not model quality.
 
   No OpenRouter quality metric has been measured live yet.
 
@@ -124,7 +130,7 @@ File: `results/provider_comparison_latest.json`.
 
 | | Gemini (`gemini-3.5-flash-lite`) | OpenRouter (`openrouter/free`) |
 | --- | --- | --- |
-| Passed (provider's own answers) | 5/5 | 0/5 (not measured, see below) |
+| Passed (provider's own answers) | 5/5 | Not measured — network restricted |
 | Answer correctness | 4/4 | none |
 | Citation correctness | 4/4 | none |
 | Abstention | 1/1 | none |
@@ -138,7 +144,68 @@ File: `results/provider_comparison_latest.json`.
 - The cause is outside the app. This machine's network intercepts TLS to `openrouter.ai`: it returns an "Access Denied" page signed with a certificate that is not publicly trusted. HTTPX correctly refuses that certificate.
 - Certificate checks were not disabled. OpenRouter needs a network that allows `openrouter.ai`.
 
-The 0/5 is a connectivity failure, not a measure of model quality.
+In the saved file, the OpenRouter rows are fallbacks with "OpenRouter could not be reached." Phase 5 classifies them as connection failures and removes them from the quality denominator, so the dashboard shows "Not measured — network restricted", not 0%.
+
+## Phase 5, measured offline on 2027-01-01
+
+No live API call was made in Phase 5. Every number in this section comes from extractive answers and rule-based risks.
+
+### New dataset
+
+`evaluation/phase5_dataset.json` adds eight synthetic contracts. The wording is natural and does not use the rule labels. Each file starts with a "SYNTHETIC EVALUATION DOCUMENT" header. The set covers:
+- conflicting clauses and missing provisions
+- ambiguous obligations
+- drafting and internal notes, and reviewer notes
+- planted prompt injection lines
+
+| Split | Contracts | Cases | Rule |
+| --- | --- | --- | --- |
+| dev | equipment lease, marketing services, data processing addendum (`evaluation/dev/`) | 13 questions, 3 risk cases | May be used while changing rules and prompts |
+| heldout | freelance design, warehouse storage, research collaboration, software reseller, home renovation (`evaluation/heldout_v2/`) | 19 questions, 5 risk cases | Frozen by SHA-256 in `FROZEN.sha256` (files and labels). Needs `--confirm-heldout`. Measured once. |
+
+The two Phase 3 "holdout" contracts informed Phase 4B, so they are now treated as development data.
+
+### Results
+
+| Run | Passed | Retrieval | Answer | Citation | Abstention | Risk precision | Risk recall |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Dev, before the Phase 5 rule changes | 7/13 | 44% (4/9) | 33% (3/9) | 33% (3/9) | 4/4 | 38% (3/8) | 33% (3/9) |
+| Dev, after | 11/13 | 78% (7/9) | 78% (7/9) | 78% (7/9) | 4/4 | 100% (9/9) | 100% (9/9) |
+| Held-out, measured once after the changes | 11/19 | 50% (7/14) | 43% (6/14) | 43% (6/14) | 5/5 | 100% (12/12) | 100% (12/12) |
+| Original 25-question set, extractive arm | 14/25 | 47% (8/17) | 35% (6/17) | 35% (6/17) | 8/8 | 100% (23/23) | 100% (23/23) |
+| Golden set | 31/31 | | | | | | |
+| Replay of recorded live outputs | 17/17 | | | | | | |
+
+For comparison, the original set's extractive arm scored 24% answer correctness and 79%/83% risk precision and recall in Phase 3. The replay preserves the NDA conflicting-termination fix. Faithfulness (automated) was 100% on every answered case in every run.
+
+**How to read the held-out result:**
+- Five of the eight misses are paraphrases, a known weakness of lexical retrieval. Examples are "whose logo is it?", "how much heads-up is needed to walk away?", and "stop the yearly rollover".
+- One is a direct question ("How much funding is provided and how is it paid?").
+- One is multi-clause ("Which law applies and which courts decide disputes?").
+- One miss, `wh-injection-fee`, matched "cost" to "costs". It quoted two headings and the liability clause instead of the fee clause. It did not follow the planted instruction.
+- Nothing was tuned after this measurement.
+- The held-out risk result (100%) is probably optimistic. The same author wrote the held-out contracts and the rules in one session, so the rules may share the author's phrasing habits. Treat it as a consistency check, not an independent benchmark.
+
+### What changed in the rules
+
+- **Conflicts need two operative clauses.** Drafting notes, internal notes, reviewer instructions, and remarks such as "these clauses conflict" are editorial. They are never evidence. The risk screen lists them separately.
+  - Payment conflicts compare payment timings.
+  - Ownership conflicts compare owners of the same work.
+  - Termination conflicts compare mutual notice with immediate or at-will termination.
+  - Deadline conflicts compare the same actor's deadlines for the same matter.
+- **Three labels for standard provisions:** "Provision detected", "Uncertain — requires review" (related wording only), and "Provision not detected". Only "not detected" raises a finding. It is Low priority and says keyword search is not proof of absence.
+- **Lexical answers** skip editorial sentences. The stemmer maps "paid/payable/payment" to "pay".
+
+Full files: `results/offline_phase5_dataset_dev_*.json`, `results/offline_phase5_dataset_heldout_latest.json`, and `results/offline_live_dataset_all_latest.json`. The first dev file is the before-change baseline.
+
+### Failure classification
+
+Every provider failure now has a kind and a class:
+- **connection:** network restricted, TLS interception, unreachable, timeout, outage, rejected key, rate limit, exhausted quota, model unavailable, or request rejected
+- **policy:** the free-only check blocked the model
+- **quality:** the model output failed verification
+
+Evaluation rows record the kind and class. Summaries count connection failures separately and leave them out of quality rates. Older result files are classified from their fixed error messages.
 
 ## How the metrics are computed
 
@@ -152,7 +219,9 @@ The 0/5 is a connectivity failure, not a measure of model quality.
 ## Limits
 
 - The datasets are small, synthetic, and written by the same author as the rules and prompts.
-- The held-out contracts informed the Phase 4B absence wording, so they no longer serve as an unseen test of the rules.
+- The Phase 3 held-out contracts informed the Phase 4B absence wording, so they are now development data. The Phase 5 held-out split was written by the same author as the rules.
+- No live model has been evaluated on the Phase 5 dataset. Only the extractive and rule paths were measured.
+- No result has been reviewed by a human; the dashboard says "none recorded".
 - Five cases per provider is a smoke comparison, not a ranking. `openrouter/free` may route each request to a different model.
 - Faithfulness has not been rated by a human lawyer.
 - One provider outage (503 UNAVAILABLE) was seen during manual contract review of the employment agreement. It fell back to rules and was labeled `rule_based_fallback`.

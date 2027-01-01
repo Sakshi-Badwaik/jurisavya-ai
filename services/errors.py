@@ -18,7 +18,15 @@ class DocumentNotFound(DocumentError):
 
 
 class GatewayError(Exception):
-    """Cloud AI failed. Callers should surface the message and use extractive fallback."""
+    """Cloud AI failed. Callers should surface the message and use extractive fallback.
+
+    `kind` names the failure for recovery advice and reporting (see services/failures.py).
+    It is None for answers the model returned but the checks rejected.
+    """
+
+    def __init__(self, message: str, kind: str | None = None) -> None:
+        super().__init__(message)
+        self.kind = kind
 
 
 class RetrievalUnavailable(GatewayError):

@@ -9,7 +9,7 @@ from services import observability
 from services.chat_service import clean_id
 from services.contract_analysis import analyze_contract
 from services.errors import DocumentNotFound
-from services.risk_engine import RUBRIC, assess_risks, merge_ai_findings
+from services.risk_engine import RUBRIC, assess_risks, editorial_notes, merge_ai_findings, provision_checks
 
 router = APIRouter(prefix="/api/documents", tags=["contracts"])
 
@@ -33,7 +33,7 @@ def analyze_document(document_id: str, ctx=Depends(get_ctx), route=Depends(get_r
         "document_id": document["id"],
         "stored": stored,
         "analysis": analysis,
-        "risks": _risk_payload(document["id"], findings, stored, analysis, rule_findings),
+        "risks": _risk_payload(document["id"], findings, stored, analysis, rule_findings, chunks),
         "ai_usage": observability.summarize(events),
         "ai_calls": observability.public_events(events),
     }
@@ -47,8 +47,8 @@ def get_risks(document_id: str, ctx=Depends(get_ctx)):
         stored = ctx.repo.list_risks(document["id"])
         if stored:
             analysis = ctx.repo.get_analysis(document["id"])
-            return _risk_payload(document["id"], stored, True, analysis, rule_findings)
-    return _risk_payload(document["id"], rule_findings, False, None, rule_findings)
+            return _risk_payload(document["id"], stored, True, analysis, rule_findings, chunks)
+    return _risk_payload(document["id"], rule_findings, False, None, rule_findings, chunks)
 
 
 def _load(ctx, document_id: str):
@@ -59,7 +59,9 @@ def _load(ctx, document_id: str):
     return document, ctx.repo.get_chunks(document_id)
 
 
-def _risk_payload(document_id: str, findings: list[dict], stored: bool, analysis: dict | None, rule_findings: list[dict]) -> dict:
+def _risk_payload(
+    document_id: str, findings: list[dict], stored: bool, analysis: dict | None, rule_findings: list[dict], chunks: list[dict]
+) -> dict:
     cloud = bool(analysis) and analysis.get("mode") == "cloud_ai"
     resolved = (analysis or {}).get("resolved_absences") or {} if cloud else {}
     return {
@@ -75,9 +77,11 @@ def _risk_payload(document_id: str, findings: list[dict], stored: bool, analysis
             for item in rule_findings
             if item["evidence_type"] == "absence" and item["category"] in resolved
         ],
+        "provision_checks": provision_checks(chunks),
+        "editorial_notes": editorial_notes(chunks),
         "limitations": (
             "Severity is a review priority, not a legal conclusion. "
-            "Missing provisions are review gaps, not legal violations. "
+            "A provision marked not detected is a review gap found by keyword search, not proof that it is absent. "
             "Jurisavya AI does not label a contract as legally safe or unsafe. Human legal review is required."
         ),
     }

@@ -25,6 +25,7 @@ from database.sqlite_repository import SqliteRepository
 from services import observability
 from services.contract_analysis import analyze_contract
 from services.embeddings import profile
+from services.failures import failure_class
 from services.ingest import ingest_bytes
 from services.llm_gateway import LLMGateway
 from services.retrieval import answer_question, unsupported_content
@@ -83,7 +84,8 @@ def load_library(repo, settings, dataset: dict) -> dict[str, dict]:
             "id": document["id"],
             "filename": document["filename"],
             "chunks": repo.get_chunks(document["id"]),
-            "holdout": bool(spec.get("holdout")),
+            "holdout": bool(spec.get("holdout")) or spec.get("split") == "heldout",
+            "split": spec.get("split") or "original",
         }
     return library
 
@@ -148,6 +150,7 @@ def run_question(case: dict, document: dict, settings, gateway, repo) -> dict:
     return {
         "mode": result["mode_label"],
         "fallback_reason": result.get("fallback_reason"),
+        "failure_class": (result.get("failure") or {}).get("class"),
         "abstained": result["abstained"],
         "answer": result["answer"][:600],
         "citations": [{"chunk_id": item["chunk_id"], "excerpt": item["excerpt"][:300]} for item in result["citations"]],
@@ -173,6 +176,7 @@ def run_risk(case: dict, document: dict, settings, gateway) -> dict:
             {
                 "mode": analysis["mode"],
                 "fallback_reason": analysis.get("fallback_reason"),
+                "failure_class": (analysis.get("failure") or {}).get("class"),
                 "rejected_items": analysis.get("rejected_items") or [],
                 "resolved_absences": sorted(resolved),
                 "summary_points": len(analysis.get("summary") or []),
@@ -230,6 +234,13 @@ def summarize_arm(cases: list[dict], arm: str, risk_cases: list[dict], risk_key:
         bucket["passed"] += int(row["grade"]["passed"])
     metrics["cloud_answers"] = metrics["modes"].get("cloud_ai", 0)
     metrics["fallbacks"] = metrics["modes"].get("extractive_fallback", 0)
+    classes = [
+        row.get("failure_class") or (failure_class(row.get("fallback_reason")) if row["mode"] == "extractive_fallback" else None)
+        for _case, row in rows
+    ]
+    metrics["connection_failures"] = classes.count("connection")
+    metrics["quality_fallbacks"] = classes.count("quality")
+    metrics["policy_blocks"] = classes.count("policy")
     usages = [row["usage"] for _case, row in rows if row.get("usage")]
     if risk_key == "merged":
         usages += [risk["usage"] for risk in risk_cases if risk.get("usage")]
@@ -264,15 +275,32 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--generate-interval", type=float, default=4.5, help="Seconds between generation calls.")
     parser.add_argument("--embed-interval", type=float, default=0.7, help="Seconds between embedding calls.")
     parser.add_argument("--database", default=str(ROOT / "data" / "live_eval.db"), help="Embedding cache for evaluation runs.")
+    parser.add_argument("--dataset", default=str(DATASET_PATH), help="Dataset JSON. The default is the original live dataset.")
+    parser.add_argument("--split", choices=["dev", "heldout", "all"], default="all", help="Document split, for datasets that define one.")
+    parser.add_argument("--confirm-heldout", action="store_true", help="Required to score a frozen held-out split. Do not tune against it.")
+    parser.add_argument("--save", action="store_true", help="Save the offline (extractive) report too. Live runs are always saved.")
     args = parser.parse_args(argv)
 
     settings = load_settings()
     if args.live and (settings.mode != "local" or not settings.ai_enabled):
         print("Live evaluation needs local mode with AI_ENABLED=true and a key. Nothing was called.")
         return 2
-    dataset = json.loads(DATASET_PATH.read_text(encoding="utf-8"))
-    cases = [case for case in dataset["cases"] if args.subset == "full" or case.get("core")]
-    risk_specs = dataset["risk_cases"] if args.subset == "full" else []
+    dataset_path = Path(args.dataset)
+    dataset = json.loads(dataset_path.read_text(encoding="utf-8"))
+    has_heldout = any(spec.get("split") == "heldout" for spec in dataset["documents"].values())
+    if has_heldout and args.split != "dev" and not args.confirm_heldout:
+        print("This dataset has a frozen held-out split. Use --split dev while changing rules or prompts, "
+              "or add --confirm-heldout for the release measurement.")
+        return 2
+    in_split = {
+        key for key, spec in dataset["documents"].items()
+        if args.split == "all" or (spec.get("split") or "original") == args.split
+    }
+    cases = [case for case in dataset["cases"] if (args.subset == "full" or case.get("core")) and case["document"] in in_split]
+    risk_specs = [spec for spec in dataset["risk_cases"] if spec["document"] in in_split] if args.subset == "full" else []
+    if not cases:
+        print("No cases matched. The original dataset marks five cases as core; other datasets need --subset full.")
+        return 2
 
     repo = SqliteRepository(Path(args.database))
     repo.init()
@@ -321,6 +349,8 @@ def main(argv: list[str] | None = None) -> int:
         "run_id": str(uuid.uuid4()),
         "started_at": started_at,
         "finished_at": utcnow(),
+        "dataset": dataset_path.name,
+        "split": args.split,
         "subset": args.subset,
         "live": bool(gateway),
         "models": {
@@ -358,12 +388,21 @@ def main(argv: list[str] | None = None) -> int:
     if settings.gemini_api_key and settings.gemini_api_key in text:
         raise RuntimeError("Refusing to save a report that contains the API key.")
     _print_summary(report)
+    stamp = report["finished_at"].replace(":", "").replace("+0000", "Z")
+    original = dataset_path.resolve() == DATASET_PATH.resolve()
     if gateway is not None:
         RESULTS_DIR.mkdir(exist_ok=True)
-        stamp = report["finished_at"].replace(":", "").replace("+0000", "Z")
-        (RESULTS_DIR / f"live_{args.subset}_{stamp}.json").write_text(text, encoding="utf-8")
-        LATEST_PATH.write_text(text, encoding="utf-8")
-        print(f"Saved {LATEST_PATH.relative_to(ROOT)}")
+        prefix = "live" if original else f"live_{dataset_path.stem}_{args.split}"
+        (RESULTS_DIR / f"{prefix}_{args.subset}_{stamp}.json").write_text(text, encoding="utf-8")
+        if original:
+            LATEST_PATH.write_text(text, encoding="utf-8")
+        print(f"Saved {prefix}_{args.subset}_{stamp}.json")
+    elif args.save:
+        RESULTS_DIR.mkdir(exist_ok=True)
+        name = f"offline_{dataset_path.stem}_{args.split}"
+        (RESULTS_DIR / f"{name}_{stamp}.json").write_text(text, encoding="utf-8")
+        (RESULTS_DIR / f"{name}_latest.json").write_text(text, encoding="utf-8")
+        print(f"Saved {name}_latest.json")
     return 0
 
 

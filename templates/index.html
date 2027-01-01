@@ -141,9 +141,28 @@
             <div id="observability-body" class="stack"></div>
           </div>
           <div class="panel">
+            <h3>Offline tests</h3>
+            <p class="muted">Saved by <code>python -m evaluation.release_checks</code>. Deterministic tests use no network. Mocked provider tests replace HTTP with fixed responses; they check error handling, not model quality.</p>
+            <div id="tests-body" class="stack"></div>
+          </div>
+          <div class="panel">
+            <h3>Offline evaluation datasets</h3>
+            <p class="muted">Extractive answers and rule-based risks on fictional contracts. The dev split was used to tune rules. The held-out split is frozen and measured once.</p>
+            <div id="datasets-body" class="stack"></div>
+          </div>
+          <div class="panel">
             <h3>Live AI evaluation</h3>
             <p class="muted">Opt-in only. Run <code>python -m evaluation.live_evaluation --live</code> locally. Refreshing this page never starts a run.</p>
             <div id="live-evaluation-body" class="stack"></div>
+          </div>
+          <div class="panel">
+            <h3>Provider comparison</h3>
+            <p class="muted">Connection failures and model-quality failures are counted separately. A provider that could not be reached has no quality score.</p>
+            <div id="comparison-body" class="stack"></div>
+          </div>
+          <div class="panel">
+            <h3>Automated checks and human review</h3>
+            <div id="review-body" class="stack"></div>
           </div>
           <div class="panel">
             <h3>Deterministic evaluation</h3>

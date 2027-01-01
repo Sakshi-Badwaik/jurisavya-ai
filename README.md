@@ -26,9 +26,12 @@ The first local start creates `data/jurisavya.db` and imports three synthetic co
 - A 31-case golden set. The latest local run passed every case.
 - Optional Gemini answers and per-chunk semantic embeddings, cached in SQLite, off unless you configure them
 - A mode label on every answer: cloud AI, extractive, extractive fallback (with the reason), or guardrail
+- Named provider failures, with Change provider, Test connection, and Continue in extractive mode actions. The failures are: network restricted, TLS certificate not verified, outage, key rejected, rate limit, and quota.
+- Risk review that needs two operative clauses for a conflict. It lists drafting notes separately and labels standard provisions "Provision detected", "Uncertain — requires review", or "Provision not detected"
 - Index status and re-index controls in the library
 - AI observability: model, retrieval method, chunk ids, tokens, latency, errors, fallbacks, and paid-tier-equivalent cost. Actual billed cost is shown as unknown.
 - An opt-in live evaluation that compares cloud AI with the extractive baseline
+- An analytics screen that keeps these apart: offline tests, mocked provider tests, dev and held-out dataset runs, live AI results, connection failures, model-quality failures, automated faithfulness, and human review
 - AI Model Studio (local only): pick Gemini or OpenRouter, use the administrator key or your own key held in browser memory, discover free models, test the connection, then activate or disconnect
 - A hosted demo mode that reads the bundled contracts and refuses uploads
 
@@ -48,13 +51,11 @@ Lexical answers are labeled extractive. They are not described as semantic searc
 python -m pytest
 ```
 
-The last run in this workspace: **113 passed**. That covers these tests, all run with no network:
-- deterministic tests
-- mocked Gemini tests
-- mocked OpenRouter and Studio tests
-- security tests
-- release checks: the four operating modes, index reuse, conflicting clauses, and missing-clause wording
-- provider-comparison tests
+The last run in this workspace: **143 passed**, all with no network:
+- 52 offline deterministic tests, including release checks and evidence-quality tests
+- 91 mocked provider tests: Gemini, OpenRouter, Studio, provider comparison, and provider failures
+
+`python -m evaluation.release_checks` runs the suite and the golden set and saves the categorized record that the dashboard shows.
 
 The extractive golden set passed 31/31 on the fictional corpus. No live OpenRouter request has been made by the test suite or by the assistant.
 
@@ -83,7 +84,12 @@ That table predates Phase 4B. Two changes since then were measured offline only:
 
 A Gemini and OpenRouter comparison on the five core cases ran on 2027-01-01.
 - Gemini passed 5/5, with a median latency of 3.1 s.
-- OpenRouter could not be reached from this machine's network, which intercepts TLS to `openrouter.ai`. It has no quality result yet.
+- OpenRouter quality: **Not measured — network restricted**. This machine's network intercepts TLS to `openrouter.ai`, so every request was a connection failure, and connection failures are not scored as model errors.
+
+Phase 5 (offline only, no live calls) added 8 synthetic contracts, split into dev and frozen held-out sets.
+- Dev: 11/13, with risk precision and recall of 100%, up from 7/13 and 38%/33%.
+- Held-out, measured once: 11/19 answers, with risk precision and recall of 100%, probably optimistic because the same author wrote the rules.
+- Original set, extractive: answer correctness 35%, up from 24%, and risk precision and recall of 100%.
 - Details are in `docs/EVALUATION.md`.
 
 ```bash

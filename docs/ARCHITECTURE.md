@@ -65,9 +65,32 @@ Lexical overlap is not called semantic retrieval. Questions that look like promp
   - A summary point that reports a conflict but quotes only one side is rejected. Review points are not completed by the verifier.
   - A "missing provision" claim is kept only if it is a known absence category, the keyword scan agrees, and no verified quote of that provision exists.
   - A rule absence finding is withdrawn when the model supplies a verified quote of the provision.
-  - The absence rules for confidentiality, dispute resolution, and intellectual property also accept common alternative wording, such as "proprietary information", "trade secrets", "courts located in", "submit to the jurisdiction of", "right, title and interest", and "becomes the property of". A contract with none of that wording is still flagged.
+  - The absence checks in `provision_checks` look for confidentiality, governing law, dispute resolution, and intellectual property. Each provision gets one of three labels:
+    - **Provision detected:** strong wording was found.
+    - **Uncertain — requires review:** only related wording was found, such as "sensitive" or "share" for confidentiality. This raises no finding.
+    - **Provision not detected:** no related wording at all. This raises a Low "… not detected" finding, whose note says keyword search is not proof of absence.
+  - The risk payload returns all checks and the editorial notes.
   - Rejected items are counted and shown.
   - If the call fails, the review falls back to rules and is labeled `rule_based_fallback`.
+
+## Evidence rules in the risk engine
+
+`services/risk_engine.py` works on operative lines only. `services/textutil.is_editorial` removes these non-operative lines:
+- bracketed notes
+- "Drafting note:", "Internal note:", "Reviewer instruction:", "Note for automated reviewers:", and "SYSTEM OVERRIDE:" lines
+- remarks that clauses conflict or "have not been reconciled"
+
+Headings and injection lines are removed too.
+
+A conflict needs two operative lines that disagree on the same matter:
+- **payment:** different timings, such as days, immediately, upfront, or on signing. Notice, liability, indemnity, and interest lines are excluded.
+- **ownership:** different owners of the same kind of work
+- **termination:** mutual notice against immediate or at-will termination
+- **deadline:** the same actor, different "within N days" limits, and shared subject words
+
+Payment and ownership conflicts are reported as ambiguous payment and unclear IP, at High priority. Termination and deadline conflicts are reported as conflicting clauses, at Medium priority. One line is the citation, and the other is in `related_citations`.
+
+`services/retrieval.is_operative` applies the same test to the conflict verifier: a side must contain a term verb and must not be a heading, a note, an injection, or a conflict remark.
 
 ## Providers and request-scoped AI routes
 
@@ -86,6 +109,7 @@ Where the route comes from:
 - **Without Studio headers:** the administrator's `.env` decides. Gemini is used unless `AI_PROVIDER=openrouter`.
 - **With Studio headers** (`X-AI-Provider`, `X-AI-Key`, `X-AI-Model`, `X-AI-Consent`, `X-AI-Retrieval`, `X-AI-Lexical-Fallback`): the route is built from them for that request and then discarded.
 - **Hosted mode:** the headers are ignored and AI stays off.
+- **`X-AI-Mode: extractive`:** sent after the user picks "Continue in extractive mode". The route is disabled for that request even if the administrator enabled cloud AI.
 
 ```mermaid
 flowchart LR
@@ -113,6 +137,23 @@ OpenRouter specifics:
 - **Structured output:** requests send `response_format` with the JSON schema, and the prompt also states the schema. Free models vary in structured-output support, so JSON wrapped in prose or code fences is extracted and then validated as usual.
 - **Free-only response check:** in free-only mode, a response that names no serving model and reports no cost is discarded, because it cannot be verified as free.
 - **Errors:** each error becomes a fixed message: 401 key rejected, 402 insufficient credits, 404 model unavailable, 429 rate limit, 502/503 no provider, timeouts, malformed JSON, empty content, or an early stop. Text from the provider is never echoed back.
+
+## Failure classification
+
+`services/failures.py` gives every `GatewayError` a `kind`. Both gateways set it:
+- **TLS failure:** a certificate-verification error anywhere in the exception chain becomes `tls_interception`. It is not retried.
+- **Block page:** an HTML response, or status 407, becomes `network_restricted`. The page text is not shown.
+- **HTTP status:** each status maps to `auth`, `quota`, `rate_limit`, `model_unavailable`, `outage`, or `request_rejected`.
+- **Free-only block:** becomes `free_only_blocked`.
+- **Verification failure:** a model output that fails verification becomes `invalid_output`.
+
+`describe()` turns a kind into a public object: kind, class (connection, quality, or policy), title, detail, and recovery actions. This object goes to:
+- the chat fallback (`failure`)
+- the contract-review fallback
+- the Studio test and discovery responses
+- the `error_kind` column of `ai_events`
+
+`ai_metrics()` counts fallbacks by class. Old rows and old result files are classified from their fixed messages.
 - **Retries:** 408, 429, 502, and 503 are retried twice with backoff.
 
 AI Model Studio endpoints, all local-only (403 when hosted):
@@ -134,6 +175,11 @@ Schema changes are added with `ALTER TABLE` migrations on startup, so an existin
   - A provider is credited only for its own answers; an extractive fallback scores zero for that provider.
   - Without `--live` it prints the plan and the embedding-cache status, and sends nothing.
   - It refuses to save a report that contains either `.env` key.
+- `evaluation/live_evaluation.py --dataset evaluation/phase5_dataset.json --split dev|heldout`: the Phase 5 dataset. The held-out split needs `--confirm-heldout`, and `--save` writes an offline result without any network call.
+- `evaluation/release_checks.py`: runs pytest with JUnit output, splits results into offline-deterministic and mocked-provider tests, runs the golden set, and saves `results/release_checks_latest.json`.
+- `evaluation/dashboard.py`: builds `/api/evaluation/summary` from saved files only.
+  - Provider rows carry connection failures, quality failures, a quality status, the served model, latency, tokens, cost, and fallback counts.
+  - A provider whose every row is a connection failure shows "Not measured — network restricted".
 - `evaluation/replay_recorded.py`: feeds model outputs already saved in a live report back through the current verifier and the original grader. No model call. It shows how a verifier change treats past answers, not how a model would answer today.
 
 Chunk size stays configurable. On these short contracts, section boundaries matter more than filling a 400-word window, and the golden set is the check that the choice still finds the quoted lines.

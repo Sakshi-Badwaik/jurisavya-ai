@@ -58,6 +58,14 @@ def live_evaluation_report():
     return {"available": True, **report}
 
 
+@router.get("/evaluation/summary")
+def evaluation_summary():
+    """Saved offline, mocked, and live results, kept apart. This endpoint never calls a model."""
+    from evaluation.dashboard import build_summary
+
+    return build_summary()
+
+
 @router.post("/feedback")
 def feedback(body: FeedbackRequest, ctx=Depends(get_ctx)):
     if ctx.settings.hosted or not ctx.repo.writes_enabled:

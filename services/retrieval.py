@@ -14,7 +14,8 @@ from services.ai_session import AIRoute, legacy_route
 from services.citations import build_citation, validate_citations
 from services.embeddings import check_vector, ensure_index, rank_chunks
 from services.errors import GatewayError, RetrievalUnavailable, WriteNotAllowed
-from services.textutil import content_tokens, is_injection, normalize_space, split_sentences
+from services.failures import describe
+from services.textutil import content_tokens, is_editorial, is_heading, is_injection, normalize_space, split_sentences
 
 EXTRACTIVE_LABEL = (
     "Extractive retrieval only: the sentences above are quoted from the selected document "
@@ -30,6 +31,11 @@ VERDICT_PATTERN = re.compile(
 NUMBER_PATTERN = re.compile(r"\d[\d,]*(?:\.\d+)?")
 CONFLICT_PATTERN = re.compile(r"\bconflict(s|ing)?\b|\bcontradict", re.IGNORECASE)
 NO_CONFLICT_PATTERN = re.compile(r"\b(no|not in|without) (conflict|contradiction)|do(es)? not (conflict|contradict)", re.IGNORECASE)
+TERM_VERB = re.compile(
+    r"\b(shall|must|may|will|is|are|be|pays?|owns?|retains?|keeps?|belongs?|receives?|grants?|agrees?|remits?"
+    r"|renews?|continues?|ends?|terminates?|notif\w*|reports?|accrues?|applies|governs?)\b",
+    re.IGNORECASE,
+)
 
 
 class AICitationModel(BaseModel):
@@ -86,10 +92,13 @@ def answer_question(
         )
     except (GatewayError, WriteNotAllowed) as exc:
         # Never switch to another provider. The extractive quote is labeled with the reason.
-        reason = str(exc)
-        observability.record({"operation": "fallback", "status": "fallback", "error": reason, "provider": route.provider})
+        reason, failure = str(exc), describe(exc)
+        observability.record(
+            {"operation": "fallback", "status": "fallback", "error": reason, "error_kind": failure["kind"], "provider": route.provider}
+        )
         _record_lexical(lexical)
         lexical["fallback_reason"] = reason
+        lexical["failure"] = failure
         lexical["mode_label"] = "extractive_fallback"
         lexical["retrieval"] = "lexical"
         lexical["cloud_used"] = False
@@ -127,8 +136,8 @@ def lexical_answer(question: str, chunks: list[dict], top_k: int) -> dict:
     hits: list[tuple[float, str, dict]] = []
     for chunk in chunks:
         for sentence in split_sentences(chunk["text"]):
-            # Headings are not answers, and instructions aimed at an AI are never quoted as evidence.
-            if sentence.lower().startswith("section ") or is_injection(sentence):
+            # Headings are not answers. Drafting notes and instructions aimed at an AI are never quoted as evidence.
+            if sentence.lower().startswith("section ") or is_injection(sentence) or is_editorial(sentence):
                 continue
             score = _overlap(tokens, sentence)
             if score >= 0.5:
@@ -196,7 +205,7 @@ def semantic_retrieve(*, question: str, chunks: list[dict], settings, route: AIR
     except RetrievalUnavailable:
         raise
     except (GatewayError, WriteNotAllowed) as exc:
-        raise RetrievalUnavailable(f"Semantic retrieval failed: {exc}") from exc
+        raise RetrievalUnavailable(f"Semantic retrieval failed: {exc}", getattr(exc, "kind", None)) from exc
     ranked = rank_chunks(chunks, vectors, query_vector, settings.top_k)
     if not ranked:
         raise RetrievalUnavailable("Semantic retrieval returned no chunks.")
@@ -305,14 +314,27 @@ def reports_conflict(text: str) -> bool:
     return bool(CONFLICT_PATTERN.search(text)) and not NO_CONFLICT_PATTERN.search(text)
 
 
+def is_operative(text: str) -> bool:
+    """A sentence that states a contract term. Headings, drafting notes, remarks that other clauses conflict,
+    and instructions aimed at an AI are not contractual evidence."""
+    return bool(
+        text
+        and TERM_VERB.search(text)
+        and not is_heading(text)
+        and not is_editorial(text)
+        and not is_injection(text)
+        and not CONFLICT_PATTERN.search(text)
+    )
+
+
 def operative_sentences(citations: list[dict]) -> set[str]:
-    """Sentences inside the quotes that state a term. Headings and remarks that terms conflict do not count."""
+    """Sentences inside the quotes that state a term."""
     found = set()
     for citation in citations:
         for sentence in split_sentences(citation["excerpt"]):
             for line in sentence.splitlines():
                 text = line.strip()
-                if text and not text.lower().startswith("section ") and not CONFLICT_PATTERN.search(text):
+                if is_operative(text):
                     found.add(normalize_space(text))
     return found
 
@@ -339,7 +361,7 @@ def complete_conflict_evidence(question: str, answer: str, citations: list[dict]
     for chunk in evidence:
         for sentence in split_sentences(chunk["text"]):
             key = normalize_space(sentence)
-            if key in quoted or sentence.lower().startswith("section ") or CONFLICT_PATTERN.search(sentence) or is_injection(sentence):
+            if key in quoted or not is_operative(sentence):
                 continue
             numbers = {number.replace(",", "") for number in NUMBER_PATTERN.findall(sentence)}
             if not anchors & numbers:

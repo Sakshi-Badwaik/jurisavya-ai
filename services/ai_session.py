@@ -20,6 +20,7 @@ HEADER_MODEL = "x-ai-model"
 HEADER_CONSENT = "x-ai-consent"
 HEADER_RETRIEVAL = "x-ai-retrieval"
 HEADER_LEXICAL = "x-ai-lexical-fallback"
+HEADER_MODE = "x-ai-mode"
 
 PROVIDERS = ("gemini", "openrouter")
 KEY_FORMAT = re.compile(r"^[\x21-\x7e]{8,512}$")
@@ -98,6 +99,9 @@ def resolve_route(ctx, headers) -> AIRoute:
     provider = (headers.get(HEADER_PROVIDER) or "").strip().lower()
     if settings.hosted or not settings.studio_enabled:
         return AIRoute(enabled=False)
+    if (headers.get(HEADER_MODE) or "").strip().lower() == "extractive":
+        # The user chose extractive mode for this tab. No provider is called, including the administrator default.
+        return AIRoute(enabled=False, origin="user_extractive")
     if not provider:
         return default_route(ctx)
     return studio_route(ctx, headers, provider)

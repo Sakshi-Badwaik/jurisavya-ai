@@ -9,7 +9,7 @@ const titles = {
 };
 
 // AI Model Studio session. Memory only: never written to sessionStorage, localStorage, cookies, or URLs.
-const ai = { session: null, testedFingerprint: null, providers: null };
+const ai = { session: null, testedFingerprint: null, providers: null, extractiveOnly: false };
 
 const PROVIDER_NAME = { gemini: "Google Gemini", openrouter: "OpenRouter" };
 
@@ -106,6 +106,7 @@ function show(screen) {
 
 function modeLabel(config) {
   if (config.mode === "hosted") return "Hosted demo · session metrics only";
+  if (ai.extractiveOnly) return "Local · extractive mode chosen for this tab";
   if (ai.session) return `Local · Studio session · ${PROVIDER_NAME[ai.session.provider]} ${ai.session.model} · ${ai.session.retrieval} retrieval`;
   if (config.ai_enabled) return `Local · cloud AI (${PROVIDER_NAME[config.ai_provider] || config.ai_provider} ${config.model}${config.embedding_model ? `, ${config.embedding_model}` : ""})`;
   return "Local · extractive retrieval";
@@ -113,7 +114,7 @@ function modeLabel(config) {
 
 function refreshModeText() {
   document.querySelector("#mode-pill").textContent = modeLabel(state.config);
-  const cloud = ai.session || state.config.ai_enabled;
+  const cloud = !ai.extractiveOnly && (ai.session || state.config.ai_enabled);
   const who = ai.session ? `${PROVIDER_NAME[ai.session.provider]} (${ai.session.model})` : PROVIDER_NAME[state.config.ai_provider] || "The cloud model";
   document.querySelector("#copilot-lead").textContent = cloud
     ? `Cloud AI mode: ${who} answers from chunks of the selected document. Every answer is checked against its quoted sources. If the check or the call fails, you get a labeled extractive quote instead, never another provider. Each answer shows which mode produced it.`
@@ -121,7 +122,45 @@ function refreshModeText() {
 }
 
 function aiHeaders() {
+  if (ai.extractiveOnly) return { "X-AI-Mode": "extractive" };
   return ai.session ? headersFor(ai.session) : {};
+}
+
+const RECOVERY = {
+  change_provider: () => {
+    show("studio");
+    showStudioNote("Choose another provider or model, tick consent, and test it before activating. Nothing is switched for you.");
+  },
+  test_connection: () => {
+    show("studio");
+    $("#studio-test").focus();
+    showStudioNote("Check the settings, tick consent, then press Test connection. Nothing is sent until you press it.");
+  },
+  continue_extractive: () => {
+    ai.session = null;
+    ai.extractiveOnly = true;
+    if ($("#studio-key")) $("#studio-key").value = "";
+    refreshModeText();
+    renderStudioActive();
+    setStatus("Extractive mode for this tab. No cloud provider is called until you allow cloud AI again in AI Model Studio.");
+  },
+};
+
+function failureCard(failure) {
+  const card = el("div", `failure ${failure.class}`);
+  const classText = { connection: "Connection problem, not a model-quality result", quality: "Model-quality problem", policy: "Blocked by policy" };
+  card.append(el("p", "meta", `${failure.title} · ${classText[failure.class] || failure.class}`));
+  card.append(el("p", "muted", failure.detail));
+  const row = el("div", "actions");
+  (failure.recovery || []).forEach((action) => {
+    if (!RECOVERY[action.id] || (action.id !== "continue_extractive" && !state.config.studio_enabled)) return;
+    const button = el("button", "ghost", action.label);
+    button.type = "button";
+    button.addEventListener("click", RECOVERY[action.id]);
+    row.append(button);
+  });
+  if (row.childElementCount) card.append(row);
+  return card;
 }
 
 function headersFor(draft, { withModel = true } = {}) {
@@ -293,6 +332,7 @@ function answerDetails(meta) {
   }
   lines.push(`Latency ${meta.latency_ms} ms.`);
   lines.forEach((line) => box.append(el("p", "muted", line)));
+  if (meta.mode_label === "extractive_fallback" && meta.failure) box.append(failureCard(meta.failure));
   return box;
 }
 
@@ -532,6 +572,7 @@ function renderFields(analysis) {
   host.append(mode);
   host.append(el("p", "muted", analysis.limitations || ""));
   if (analysis.fallback_reason) host.append(el("p", "error", `Cloud review failed: ${analysis.fallback_reason}`));
+  if (analysis.failure) host.append(failureCard(analysis.failure));
   if (analysis.rejected_count) {
     host.append(el("p", "muted", `${analysis.rejected_count} model items were discarded because their evidence did not check out.`));
   }
@@ -578,7 +619,7 @@ function renderRisks(payload) {
   }
   const groups = [
     ["Detected risks", payload.findings.filter((item) => item.evidence_type !== "absence")],
-    ["Missing provisions", payload.findings.filter((item) => item.evidence_type === "absence")],
+    ["Provisions not detected by keyword search", payload.findings.filter((item) => item.evidence_type === "absence")],
   ];
   groups.forEach(([title, items]) => {
     if (!items.length) return;
@@ -593,6 +634,26 @@ function renderRisks(payload) {
     card.append(citationCard(item.citation));
     host.append(card);
   });
+  if ((payload.provision_checks || []).length) {
+    const card = el("article", "finding");
+    card.append(el("h3", null, "Standard provision checks"));
+    card.append(el("p", "muted", "Keyword checks, not legal conclusions. \"Not detected\" means no related wording was found; it does not prove the provision is absent."));
+    payload.provision_checks.forEach((check) => {
+      const row = el("div", "check-row");
+      row.append(el("span", `status ${check.status}`, check.label), el("span", null, ` ${check.provision}`));
+      card.append(row);
+      card.append(el("p", "muted", check.note));
+      if (check.citation) card.append(citationCard(check.citation));
+    });
+    host.append(card);
+  }
+  if ((payload.editorial_notes || []).length) {
+    const card = el("article", "finding");
+    card.append(el("h3", null, "Notes in the document that are not treated as contract terms"));
+    card.append(el("p", "muted", "Drafting notes, reviewer comments, and instructions aimed at AI systems are shown for review but are never used as evidence."));
+    payload.editorial_notes.forEach((note) => card.append(el("p", null, note)));
+    host.append(card);
+  }
 }
 
 function findingCard(finding) {
@@ -605,7 +666,12 @@ function findingCard(finding) {
   card.append(el("h3", null, finding.title));
   card.append(el("p", null, finding.explanation));
   card.append(el("p", null, finding.evidence_type === "absence" ? finding.evidence : `Evidence: ${finding.evidence}`));
+  if (finding.detection_label) card.append(el("span", "badge", finding.detection_label));
   if (finding.citation) card.append(citationCard(finding.citation));
+  if ((finding.related_citations || []).length) {
+    card.append(el("p", "muted", "The other side of the conflict:"));
+    finding.related_citations.forEach((citation) => card.append(citationCard(citation)));
+  }
   (finding.ai_citations || []).forEach((citation) => card.append(citationCard(citation)));
   if (finding.ai_rationale) card.append(el("p", "muted", `Model note: ${finding.ai_rationale}`));
   if (finding.ai_severity && finding.ai_severity !== finding.severity) {
@@ -658,7 +724,7 @@ async function renderAnalytics() {
       });
     }
     renderObservability(payload.ai_observability);
-    renderLiveEvaluation(await api("/api/evaluation/live"));
+    renderEvaluationSummary(await api("/api/evaluation/summary"));
     const evaluation = await api("/api/evaluation");
     const host = document.querySelector("#evaluation-body");
     clear(host);
@@ -692,7 +758,7 @@ function renderObservability(metrics) {
   const money = (value) => (value == null ? "unknown" : `$${value.toFixed(6)}`);
   [
     `Cloud calls: ${metrics.cloud_calls} (${metrics.cloud_calls_succeeded} succeeded, ${metrics.cloud_errors} failed)`,
-    `Fallback events: ${metrics.fallback_events}`,
+    `Fallback events: ${metrics.fallback_events}${metrics.fallbacks_by_class ? ` (connection ${metrics.fallbacks_by_class.connection}, model quality ${metrics.fallbacks_by_class.quality}, policy ${metrics.fallbacks_by_class.policy})` : ""}`,
     `Retrieval methods: ${Object.entries(metrics.retrieval_methods || {}).map(([name, count]) => `${name} ${count}`).join(", ") || "none yet"}`,
     `Estimated paid-tier equivalent cost: ${money(metrics.estimated_paid_tier_cost_usd)}. ${metrics.estimated_cost_note}`,
     `Actual billed cost: unknown. ${metrics.billed_cost_note}`,
@@ -721,35 +787,107 @@ function renderObservability(metrics) {
   (metrics.errors || []).forEach((item) => host.append(el("p", "error", `${item.count} × ${item.error}`)));
 }
 
-function renderLiveEvaluation(report) {
-  const host = document.querySelector("#live-evaluation-body");
-  clear(host);
-  if (!report.available) {
-    host.append(el("p", "muted", report.note));
-    return;
+const pct = (metric) => (metric == null || metric.rate == null ? "not measured" : `${Math.round(metric.rate * 100)}% (${metric.passed}/${metric.total})`);
+
+function metricLines(metrics) {
+  return [
+    `Cases passed: ${metrics.passed} of ${metrics.cases}`,
+    `Retrieval hit rate: ${pct(metrics.retrieval_hit_rate)}`,
+    `Answer correctness: ${pct(metrics.answer_correctness)}`,
+    `Citation correctness: ${pct(metrics.citation_correctness)}`,
+    `Faithfulness (automated check): ${pct(metrics.faithfulness)}`,
+    `Abstention: ${pct(metrics.abstention)}`,
+    `Risk precision: ${pct(metrics.risk_precision)} · recall: ${pct(metrics.risk_recall)}`,
+  ];
+}
+
+function renderEvaluationSummary(summary) {
+  const tests = $("#tests-body");
+  clear(tests);
+  const run = summary.offline_tests;
+  if (!run.available) {
+    tests.append(el("p", "muted", run.note));
+  } else {
+    const names = { offline_deterministic: "Offline deterministic tests", mocked_provider: "Mocked provider tests" };
+    Object.entries(run.tests.categories).forEach(([key, bucket]) => {
+      tests.append(el("p", bucket.failed ? "error" : null, `${names[key] || key}: ${bucket.passed} passed, ${bucket.failed} failed${bucket.skipped ? `, ${bucket.skipped} skipped` : ""}`));
+    });
+    tests.append(el("p", null, `Golden set: ${run.golden_set.cases_passed} of ${run.golden_set.cases_run}`));
+    tests.append(el("p", "muted", `Saved ${formatWhen(run.finished_at)}.`));
   }
-  const rate = (metric) => (metric == null || metric.rate == null ? "not measured" : `${Math.round(metric.rate * 100)}% (${metric.passed}/${metric.total})`);
-  host.append(el("p", "muted", `Saved run from ${formatWhen(report.finished_at)} · ${report.subset} subset · ${report.models.generation} + ${report.models.embedding}. This panel reads the saved file and does not call a model.`));
-  ["live", "extractive"].forEach((arm) => {
-    const metrics = report.arms[arm];
-    if (!metrics) return;
+
+  const datasets = $("#datasets-body");
+  clear(datasets);
+  summary.offline_datasets.forEach((item) => {
     const card = el("div", "panel");
-    card.append(el("h3", null, arm === "live" ? "Live cloud AI" : "Extractive baseline, same questions"));
-    [
-      `Cases: ${metrics.cases}`,
-      `Retrieval hit rate: ${rate(metrics.retrieval_hit_rate)}`,
-      `Answer correctness: ${rate(metrics.answer_correctness)}`,
-      `Citation correctness: ${rate(metrics.citation_correctness)}`,
-      `Faithfulness (automated check): ${rate(metrics.faithfulness)}`,
-      `Abstention: ${rate(metrics.abstention)}`,
-      `Risk precision: ${rate(metrics.risk_precision)} · recall: ${rate(metrics.risk_recall)}`,
-      `Cloud answers: ${metrics.cloud_answers ?? 0} · fallbacks: ${metrics.fallbacks ?? 0}`,
-      `Median latency: ${formatNumber(metrics.median_latency_ms, " ms")}`,
-      `Tokens: ${metrics.input_tokens ?? "n/a"} in / ${metrics.output_tokens ?? "n/a"} out / ${metrics.embedding_tokens ?? "n/a"} embedding`,
-      `Estimated paid-tier cost: ${metrics.estimated_cost_usd == null ? "unknown or not applicable" : `$${metrics.estimated_cost_usd.toFixed(6)}`}`,
-    ].forEach((line) => card.append(el("p", null, line)));
-    host.append(card);
+    card.append(el("h3", null, item.label));
+    if (!item.available) {
+      card.append(el("p", "muted", item.split === "heldout" ? "Not measured yet." : "No saved run."));
+    } else {
+      metricLines(item.current).forEach((line) => card.append(el("p", null, line)));
+      if (item.first_saved) card.append(el("p", "muted", `First saved run (${formatWhen(item.first_saved_at)}): ${item.first_saved.passed} of ${item.first_saved.cases} passed, risk precision ${pct(item.first_saved.risk_precision)}, recall ${pct(item.first_saved.risk_recall)}.`));
+      card.append(el("p", "muted", `Saved ${formatWhen(item.finished_at)}. No model generated these answers.`));
+    }
+    datasets.append(card);
   });
+
+  const live = $("#live-evaluation-body");
+  clear(live);
+  const phase3 = summary.live_phase3;
+  if (!phase3.available) {
+    live.append(el("p", "muted", "No live evaluation has been saved."));
+  } else {
+    live.append(el("p", "muted", `Saved run from ${formatWhen(phase3.finished_at)} · ${phase3.subset} subset · Google Gemini ${phase3.models.generation} + ${phase3.models.embedding}.`));
+    [["live", "Live cloud AI"], ["extractive", "Extractive baseline, same questions"]].forEach(([arm, title]) => {
+      const metrics = phase3[arm];
+      const card = el("div", "panel");
+      card.append(el("h3", null, title));
+      metricLines(metrics).forEach((line) => card.append(el("p", null, line)));
+      if (arm === "live") {
+        [
+          `Cloud answers: ${metrics.cloud_answers} · fallbacks: ${metrics.fallbacks} · connection failures: ${metrics.connection_failures}`,
+          `Median latency: ${formatNumber(metrics.median_latency_ms, " ms")}`,
+          `Tokens: ${metrics.input_tokens ?? "n/a"} in / ${metrics.output_tokens ?? "n/a"} out / ${metrics.embedding_tokens ?? "n/a"} embedding`,
+          `Estimated paid-tier equivalent: ${metrics.estimated_cost_usd == null ? "unknown" : `$${metrics.estimated_cost_usd.toFixed(6)}`}. ${phase3.cost_note}`,
+        ].forEach((line) => card.append(el("p", null, line)));
+      }
+      live.append(card);
+    });
+  }
+
+  const comparison = $("#comparison-body");
+  clear(comparison);
+  const phase4 = summary.provider_comparison;
+  if (!phase4.available) {
+    comparison.append(el("p", "muted", "No provider comparison has been saved."));
+  } else {
+    comparison.append(el("p", "muted", `Saved run from ${formatWhen(phase4.finished_at)} · ${phase4.retrieval} retrieval. ${phase4.note}`));
+    const table = document.createElement("table");
+    const head = document.createElement("tr");
+    ["Provider", "Model", "Quality", "Connection failures", "Fallbacks", "Median latency", "Tokens", "Reported cost"].forEach((label) => head.append(el("th", null, label)));
+    table.append(head);
+    phase4.providers.forEach((item) => {
+      const row = document.createElement("tr");
+      [
+        PROVIDER_NAME[item.provider] || item.provider,
+        item.returned_models.length ? item.returned_models.join(", ") : `${item.requested_model} (requested; never served)`,
+        item.quality,
+        `${item.connection_failures} of ${item.cases}`,
+        `${item.fallbacks} of ${item.cases}`,
+        item.median_latency_ms == null ? "—" : `${item.median_latency_ms} ms`,
+        item.input_tokens == null ? "—" : `${item.input_tokens} in / ${item.output_tokens} out`,
+        item.reported_cost_usd == null ? "not reported" : `$${item.reported_cost_usd}`,
+      ].forEach((value) => row.append(el("td", null, String(value))));
+      table.append(row);
+    });
+    comparison.append(table);
+  }
+
+  const review = $("#review-body");
+  clear(review);
+  review.append(el("p", null, summary.faithfulness_note));
+  review.append(el("p", null, `Human-reviewed results: ${summary.human_review.note}`));
+  review.append(el("p", "muted", summary.note));
 }
 
 const $ = (selector) => document.querySelector(selector);
@@ -858,6 +996,7 @@ async function discoverModels() {
     const result = await api("/api/ai/models", { method: "POST", headers: headersFor(draft, { withModel: false }) });
     if (result.error) {
       showStudioNote(`Model discovery failed: ${result.error}`, true);
+      if (result.failure) $("#studio-results").append(failureCard(result.failure));
       setStatus(result.error, true);
       return;
     }
@@ -882,6 +1021,7 @@ async function testConnection() {
     if (!result.ok) {
       invalidateTest();
       host.append(el("p", "error", `Connection test failed: ${result.error}`));
+      if (result.failure) host.append(failureCard(result.failure));
       setStatus(result.error, true);
       return;
     }
@@ -915,6 +1055,7 @@ function activateStudio() {
     return;
   }
   ai.session = { ...draft, model: draft.model || providerInfo(draft.provider).default_model || "" };
+  ai.extractiveOnly = false;
   // The key now lives only in the session object in memory. Clear the visible field.
   $("#studio-key").value = "";
   invalidateTest();
@@ -941,6 +1082,20 @@ function renderStudioActive() {
     host.append(el("p", null, `${PROVIDER_NAME[session.provider]} · ${session.model || "provider default"} · ${session.keySource === "user" ? "your key, held in memory" : "administrator key from .env"}`));
     host.append(el("p", null, `Retrieval: ${session.retrieval === "semantic" ? "Gemini semantic" : "local lexical"}. Lexical fallback if semantic retrieval fails: ${session.lexicalFallback ? "allowed" : "not allowed"}.`));
     host.append(el("p", "muted", "Reloading the page or pressing Disconnect forgets this session. Other providers are never tried automatically."));
+    return;
+  }
+  if (ai.extractiveOnly) {
+    host.append(el("h3", null, "Extractive mode chosen for this tab"));
+    host.append(el("p", null, "No cloud provider is called, including the administrator default. Answers are quoted from the document."));
+    const resume = el("button", "ghost", "Allow cloud AI again");
+    resume.type = "button";
+    resume.addEventListener("click", () => {
+      ai.extractiveOnly = false;
+      refreshModeText();
+      renderStudioActive();
+      setStatus("Cloud AI is allowed again for this tab. The administrator default or a Studio session applies.");
+    });
+    host.append(resume);
     return;
   }
   host.append(el("h3", null, "No Studio session"));

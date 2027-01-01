@@ -32,6 +32,7 @@ from evaluation.live_evaluation import DATASET_PATH, RESULTS_DIR, ThrottledGatew
 from services import observability
 from services.ai_session import AIRoute
 from services.embeddings import index_status
+from services.failures import failure_class
 from services.llm_gateway import LLMGateway
 from services.openrouter_gateway import OpenRouterGateway, model_problem
 from services.retrieval import answer_question
@@ -90,6 +91,8 @@ def run_case(case: dict, document: dict, settings, route: AIRoute, repo) -> dict
         "returned_model": result.get("generation_model"),
         "mode": result["mode_label"],
         "fallback_reason": result.get("fallback_reason"),
+        "failure_kind": (result.get("failure") or {}).get("kind"),
+        "failure_class": (result.get("failure") or {}).get("class"),
         "retrieval": result.get("retrieval"),
         "retrieved_chunk_ids": [item["chunk_id"] for item in result.get("retrieved_chunks") or []],
         "abstained": result["abstained"],
@@ -131,6 +134,34 @@ def summarize(rows: list[dict]) -> dict:
         "input_tokens": sum(row["input_tokens"] or 0 for row in rows),
         "output_tokens": sum(row["output_tokens"] or 0 for row in rows),
         "reported_cost_usd": None if any(value is None for value in costs) else sum(costs),
+        **failure_split(rows),
+    }
+
+
+def row_failure_class(row: dict) -> str | None:
+    if row.get("failure_class"):
+        return row["failure_class"]
+    return failure_class(row.get("fallback_reason")) if row.get("mode") == "extractive_fallback" else None
+
+
+def failure_split(rows: list[dict]) -> dict:
+    """Connection failures say nothing about model quality, so they are left out of the quality measurement."""
+    classes = [row_failure_class(row) for row in rows]
+    measured = [row for row, kind in zip(rows, classes) if kind != "connection"]
+    quality_failures = sum(1 for row, kind in zip(rows, classes) if kind == "quality" or (kind is None and not row["passed"]))
+    if not measured:
+        status = "not_measured_connection"
+    elif len(measured) < len(rows):
+        status = "partially_measured"
+    else:
+        status = "measured"
+    return {
+        "connection_failures": classes.count("connection"),
+        "policy_blocks": classes.count("policy"),
+        "quality_failures": quality_failures,
+        "quality_measured_cases": len(measured),
+        "quality_passed": {"passed": sum(bool(row["passed"]) for row in measured), "total": len(measured)},
+        "quality_status": status,
     }
 
 

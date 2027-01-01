@@ -1,0 +1,24 @@
+SYNTHETIC EVALUATION DOCUMENT. NOT A REAL CONTRACT. FICTIONAL PARTIES ONLY.
+Data Processing Addendum
+This addendum is between Corvid Payroll Services Ltd, the Processor, and Elmstead Dental Group, the Controller.
+It supplements the main services agreement between the same parties.
+
+Clause 1: Instructions
+The Processor handles employee payroll data only on the Controller's documented instructions.
+Processor personnel must be bound by a duty of secrecy before they access the data.
+
+Clause 2: Security incidents
+The Processor will notify the Controller of a personal data breach without undue delay and in any case within seventy-two (72) hours.
+
+Clause 3: Liability and indemnity
+The Processor's aggregate liability under this addendum is limited to GBP 50,000.
+The Processor shall indemnify the Controller against any and all losses arising from any breach, whether or not caused by the Processor.
+
+Clause 4: Audits
+The Controller may audit the Processor once per calendar year on thirty (30) days notice.
+The Processor will report any breach affecting payroll data to the Controller within five (5) business days.
+
+Clause 5: Term and other terms
+This addendum ends automatically when the main services agreement ends.
+This addendum follows the governing law of the main services agreement.
+Disputes are handled as set out in the main services agreement.

@@ -150,7 +150,8 @@ CREATE TABLE IF NOT EXISTS ai_events (
     provider TEXT,
     key_source TEXT,
     requested_model TEXT,
-    provider_cost_usd REAL
+    provider_cost_usd REAL,
+    error_kind TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_ai_events_created ON ai_events(created_at);

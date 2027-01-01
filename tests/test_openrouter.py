@@ -56,6 +56,8 @@ class FakeHTTP:
         item = queue.pop(0) if len(queue) > 1 else queue[0]
         if isinstance(item, Exception):
             raise item
+        if isinstance(item, httpx.Response):
+            return item
         status, body = item
         request = httpx.Request("POST", url)
         if isinstance(body, bytes):

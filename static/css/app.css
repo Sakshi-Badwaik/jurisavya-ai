@@ -161,6 +161,12 @@ th { color: var(--muted); font-size: 0.78rem; letter-spacing: 0.04em; text-trans
 .finding .badge { margin-left: 8px; }
 .status.not_found { color: var(--warning); }
 .status.extracted { color: var(--success); }
+.status.detected { color: var(--success); }
+.status.uncertain, .status.not_detected { color: var(--warning); }
+.check-row { margin-top: 8px; font-size: 0.9rem; }
+.failure { border-left: 3px solid var(--warning); padding: 6px 0 6px 10px; margin: 8px 0; }
+.failure.policy { border-left-color: var(--high); }
+.failure .actions { margin-top: 6px; }
 
 .chat-log { display: grid; gap: 12px; min-height: 220px; }
 .message { padding: 14px; }

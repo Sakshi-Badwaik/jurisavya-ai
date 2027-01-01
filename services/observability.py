@@ -86,6 +86,6 @@ def public_events(events: list[dict]) -> list[dict]:
     keep = (
         "operation", "provider", "key_source", "requested_model", "model", "status", "http_status", "latency_ms",
         "attempts", "input_tokens", "output_tokens", "thought_tokens", "estimated_cost_usd", "provider_cost_usd",
-        "retrieval_method", "chunk_ids", "error",
+        "retrieval_method", "chunk_ids", "error", "error_kind",
     )
     return [{key: event.get(key) for key in keep if key in event} for event in events]

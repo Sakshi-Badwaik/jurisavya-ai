@@ -9,6 +9,7 @@ import uuid
 from contextlib import contextmanager
 from pathlib import Path
 
+from services.failures import KINDS, kind_of
 from services.textutil import utcnow
 
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")
@@ -27,11 +28,12 @@ MIGRATIONS = {
         ("key_source", "TEXT"),
         ("requested_model", "TEXT"),
         ("provider_cost_usd", "REAL"),
+        ("error_kind", "TEXT"),
     ],
 }
 
 
-AI_FINDING_KEYS = ("confirmed_by_ai", "ai_severity", "ai_rationale", "ai_citations")
+AI_FINDING_KEYS = ("confirmed_by_ai", "ai_severity", "ai_rationale", "ai_citations", "related_citations", "detection_label")
 
 
 class SqliteRepository:
@@ -246,8 +248,8 @@ class SqliteRepository:
                     id, request_id, source, document_id, operation, model, status, http_status, attempts,
                     latency_ms, input_tokens, output_tokens, thought_tokens, estimated_cost_usd,
                     retrieval_method, chunk_ids_json, error, created_at,
-                    provider, key_source, requested_model, provider_cost_usd
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    provider, key_source, requested_model, provider_cost_usd, error_kind
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 [
                     (
@@ -273,6 +275,7 @@ class SqliteRepository:
                         event.get("key_source"),
                         event.get("requested_model"),
                         event.get("provider_cost_usd"),
+                        event.get("error_kind"),
                     )
                     for event in events
                 ],
@@ -311,6 +314,9 @@ class SqliteRepository:
                 cloud_ops,
             ).fetchall()
             fallbacks = int(conn.execute("SELECT COUNT(*) FROM ai_events WHERE operation = 'fallback'").fetchone()[0])
+            fallback_rows = conn.execute(
+                "SELECT error_kind, error, COUNT(*) AS n FROM ai_events WHERE operation = 'fallback' GROUP BY error_kind, error"
+            ).fetchall()
             errors = conn.execute(
                 f"SELECT error, COUNT(*) AS n FROM ai_events WHERE status = 'error' AND operation IN ({marks}) GROUP BY error",
                 cloud_ops,
@@ -357,6 +363,7 @@ class SqliteRepository:
             "cloud_calls_succeeded": ok_calls,
             "cloud_errors": calls - ok_calls,
             "fallback_events": fallbacks,
+            "fallbacks_by_class": _fallback_classes(fallback_rows),
             "errors": [{"error": row["error"], "count": row["n"]} for row in errors],
             "retrieval_methods": {row["retrieval_method"]: row["n"] for row in retrieval},
             "operations": operations,
@@ -720,3 +727,12 @@ def _message_row(row: sqlite3.Row) -> dict:
         "created_at": row["created_at"],
         "mode_label": row["mode_label"],
     }
+
+
+def _fallback_classes(rows) -> dict:
+    """Fallbacks split into connection failures, model-quality failures, and policy blocks."""
+    counts = {"connection": 0, "quality": 0, "policy": 0}
+    for row in rows:
+        kind = row["error_kind"] if row["error_kind"] in KINDS else kind_of(row["error"])
+        counts[KINDS[kind][0]] += row["n"]
+    return counts

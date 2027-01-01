@@ -85,13 +85,42 @@ Everything below was checked offline, except the approved provider comparison.
 - **Pending:** a rerun of `live_evaluation --subset full` to measure the revised conflict prompt. This needs approval.
 - **Model defaults:** with the current `.env`, the script uses `gemini-3.5-flash-lite` and `gemini-embedding-2` at 768 dimensions when the Gemini model settings are blank. You can override them with `--gemini-model` and `--openrouter-model`.
 
+## Phase 5 release checkpoint (2027-01-01)
+
+Phase 5 made no live API call.
+- **Provider failures:**
+  - `services/failures.py` names each failure and classifies it as connection, quality, or policy.
+  - The chat, contract-review, and Studio test and discovery responses carry a `failure` object. The UI renders it with **Change provider**, **Test connection**, and **Continue in extractive mode** buttons.
+  - "Continue in extractive mode" sends `X-AI-Mode: extractive`, and the Studio shows **Allow cloud AI again**.
+  - TLS failures are not retried. Certificate checks stay on.
+  - `ai_events.error_kind` is stored, and the analytics screen splits fallbacks by class.
+- **Evidence quality:** conflicts need two operative clauses. Notes, reviewer instructions, and "these conflict" remarks are listed as editorial and never used as evidence. Provision checks use three labels: detected, uncertain, and not detected.
+- **Dataset:** `evaluation/phase5_dataset.json` adds 8 synthetic contracts:
+  - 3 dev contracts, which may be tuned against
+  - 5 held-out contracts, frozen in `evaluation/heldout_v2/FROZEN.sha256` and measured once
+  - Do not edit the held-out files or labels. Add a new held-out set for the next release.
+- **Dashboard:** Analytics reads `/api/evaluation/summary`, which uses saved files only. It shows, each separately:
+  - offline tests and mocked provider tests
+  - dev, held-out, and original dataset runs
+  - the Phase 3 live run and the Phase 4 comparison
+  - automated faithfulness and human review
+
+  OpenRouter shows "Not measured — network restricted".
+- **Before a commit:** run `python -m evaluation.release_checks`. It refreshes the test record the dashboard shows.
+- **Results:** 143 tests passed (52 offline, 91 mocked), and the golden set passed 31/31.
+  - Dev split: 11/13, with risk precision and recall of 100%.
+  - Held-out split: 11/19, with risk precision and recall of 100%, probably optimistic.
+  - Original extractive set: 14/25, with risk precision and recall of 100%.
+  - Replay: 17/17.
+  - Details are in `docs/EVALUATION.md`.
+
 ## Gemini cloud demo
 
 These steps need the restored Gemini settings listed under Cloud configuration.
 1. In the Library, the index panel shows each document as indexed, partial, or not indexed. Build or re-index from there.
 2. In the Legal Copilot, ask the vendor agreement "What are the payment terms and the renewal conditions?" The answer is tagged Cloud AI. Below it are the model, the retrieved chunks with scores, tokens, and estimated cost. Billed cost says "not reported by the API".
 3. In Contract Intelligence, "Extract clauses" shows the summary with citations and the count of rejected model items.
-4. In Analytics, the AI observability panel lists calls, errors, fallbacks, and estimated cost. The live evaluation panel shows the last saved report. Refreshing the page never starts a run.
+4. In Analytics, the AI observability panel lists calls, errors, fallbacks by class, and estimated cost. The evaluation panels show saved reports only. Refreshing the page never starts a run.
 
 Live evaluation, about 55 calls and about $0.04 at paid-tier rates:
 
@@ -119,9 +148,10 @@ The GitHub remote is `https://github.com/Sakshi-Badwaik/jurisavya-ai`. Do not pu
 
 1. From a network that allows `openrouter.ai`, and with approval, rerun `evaluation/provider_comparison.py --live`, then record the OpenRouter results in `docs/EVALUATION.md`. Groq, OpenAI, and Anthropic are deferred.
 2. Run the live evaluation three times and report the variance, since one run is not a rate. This also measures the revised conflict prompt.
-3. Grow the held-out set to at least ten naturally worded contracts, written without looking at the rules. The current two informed the absence wording.
-4. Improve rule recall on the held-out contracts: automatic renewal, one-sided termination, ambiguous payment, and unlimited liability.
-5. Have a person review faithfulness and risk findings on the held-out set, replacing the automated proxy.
-6. Add a real "task complete" control so the North Star metric is measurable.
-7. Add authentication and abuse limits before any public model key.
-8. Durable storage, comparison, and drafting only after those controls exist.
+3. With approval, run the live Gemini pipeline once on the Phase 5 held-out split. Only the extractive path has been measured there.
+4. Have someone other than the rule author write a new held-out set, since the Phase 5 held-out contracts share the author's phrasing.
+5. Improve extractive paraphrase handling, and stop lexical answers from quoting headings, using the dev split only.
+6. Have a person review faithfulness and risk findings, replacing the automated proxy. The dashboard has a human-review slot that reads "none recorded".
+7. Add a real "task complete" control so the North Star metric is measurable.
+8. Add authentication and abuse limits before any public model key.
+9. Durable storage, comparison, and drafting only after those controls exist.

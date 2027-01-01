@@ -10,6 +10,7 @@ import httpx
 
 from services import observability
 from services.errors import GatewayError
+from services.failures import is_block_page, kind_of, transport_kind
 
 API_BASE = "https://generativelanguage.googleapis.com/v1beta/models/"
 CONNECTION_TEST_PROMPT = "This is a connection test with synthetic text. Reply with the single word OK."
@@ -149,19 +150,17 @@ class LLMGateway:
         try:
             response = self.client.get(API_BASE.rstrip("/"), headers={"x-goog-api-key": self._api_key}, params={"pageSize": 200})
         except httpx.HTTPError as exc:
-            event["error"] = "The model list could not be reached."
+            kind = "timeout" if isinstance(exc, httpx.TimeoutException) else transport_kind(exc)
+            event.update(error=TRANSPORT_MESSAGES[kind], error_kind=kind)
             observability.record(event)
-            raise GatewayError(event["error"]) from exc
+            raise GatewayError(event["error"], kind) from exc
         event["http_status"] = response.status_code
         event["latency_ms"] = int((time.perf_counter() - started) * 1000)
-        if response.status_code in {401, 403}:
-            event["error"] = "The cloud AI provider rejected the API key."
+        if response.status_code >= 400 or is_block_page(response):
+            message, kind = _http_failure(response)
+            event.update(error=message, error_kind=kind)
             observability.record(event)
-            raise GatewayError(event["error"])
-        if response.status_code >= 400:
-            event["error"] = f"Model discovery failed with status {response.status_code}."
-            observability.record(event)
-            raise GatewayError(event["error"])
+            raise GatewayError(message, kind)
         try:
             rows = response.json().get("models") or []
         except (ValueError, AttributeError) as exc:
@@ -240,6 +239,7 @@ class LLMGateway:
             payload, status_code = self._send(url, body, retries, event)
         except GatewayError as exc:
             event["error"] = str(exc)
+            event["error_kind"] = kind_of(exc)
             event["latency_ms"] = int((time.perf_counter() - started) * 1000)
             observability.record(event)
             raise
@@ -260,7 +260,7 @@ class LLMGateway:
         return payload
 
     def _send(self, url: str, body: dict, retries: int, event: dict) -> tuple[dict, int]:
-        last_error = "Cloud AI request failed."
+        last_error, last_kind = "Cloud AI request failed.", "network_unreachable"
         for attempt in range(retries + 1):
             event["attempts"] = attempt + 1
             try:
@@ -270,42 +270,69 @@ class LLMGateway:
                     json=body,
                 )
             except httpx.TimeoutException as exc:
-                last_error = "The cloud model timed out."
+                last_error, last_kind = TRANSPORT_MESSAGES["timeout"], "timeout"
                 if attempt < retries:
                     time.sleep(self.retry_delay * (2**attempt))
                     continue
-                raise GatewayError(last_error) from exc
+                raise GatewayError(last_error, last_kind) from exc
             except httpx.HTTPError as exc:
-                last_error = "The cloud model could not be reached."
+                kind = transport_kind(exc)
+                if kind == "tls_interception":
+                    # Retrying cannot help, and certificate verification is never turned off.
+                    raise GatewayError(TRANSPORT_MESSAGES[kind], kind) from exc
+                last_error, last_kind = TRANSPORT_MESSAGES[kind], kind
                 if attempt < retries:
                     time.sleep(self.retry_delay * (2**attempt))
                     continue
-                raise GatewayError(last_error) from exc
+                raise GatewayError(last_error, last_kind) from exc
             event["http_status"] = response.status_code
-            if response.status_code in {401, 403}:
-                raise GatewayError("The cloud AI provider rejected the API key.")
+            if is_block_page(response):
+                raise GatewayError(*_http_failure(response))
             if response.status_code == 429:
-                last_error = "The cloud AI quota or rate limit was reached (status 429)."
+                last_error, last_kind = "The cloud AI quota or rate limit was reached (status 429).", "rate_limit"
                 if attempt < retries:
                     time.sleep(self.retry_delay * (2 ** (attempt + 1)))
                     continue
-                raise GatewayError(last_error)
+                raise GatewayError(last_error, last_kind)
             if response.status_code in {500, 502, 503, 504} and attempt < retries:
-                last_error = f"Cloud AI request failed with status {response.status_code}."
+                last_error, last_kind = f"Cloud AI request failed with status {response.status_code}.", "outage"
                 time.sleep(self.retry_delay * (2**attempt))
                 continue
             if response.status_code >= 400:
-                raise GatewayError(
-                    f"Cloud AI request failed with status {response.status_code}{_provider_status(response)}."
-                )
+                raise GatewayError(*_http_failure(response))
             try:
                 return response.json(), response.status_code
             except (json.JSONDecodeError, ValueError) as exc:
-                raise GatewayError("The cloud model returned malformed JSON.") from exc
-        raise GatewayError(last_error)
+                raise GatewayError("The cloud model returned malformed JSON.", "outage") from exc
+        raise GatewayError(last_error, last_kind)
 
 
 GeminiGateway = LLMGateway
+
+TRANSPORT_MESSAGES = {
+    "timeout": "The cloud model timed out.",
+    "network_unreachable": "The cloud model could not be reached.",
+    "tls_interception": (
+        "The TLS certificate presented for the Gemini API could not be verified. A network device may be inspecting HTTPS traffic. "
+        "Certificate verification was not disabled."
+    ),
+}
+
+
+def _http_failure(response: httpx.Response) -> tuple[str, str]:
+    """A fixed message and failure kind for an HTTP error. Provider free text is never echoed."""
+    status = response.status_code
+    if is_block_page(response):
+        return (
+            f"The Gemini API returned a web page instead of JSON (status {status}). A network filter or proxy is probably blocking access.",
+            "network_restricted",
+        )
+    if status in {401, 403}:
+        return "The cloud AI provider rejected the API key.", "auth"
+    if status == 429:
+        return "The cloud AI quota or rate limit was reached (status 429).", "rate_limit"
+    kind = "model_unavailable" if status == 404 else "outage" if status >= 500 else "request_rejected"
+    return f"Cloud AI request failed with status {status}{_provider_status(response)}.", kind
 
 
 def _provider_status(response: httpx.Response) -> str:

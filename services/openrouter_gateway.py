@@ -15,6 +15,7 @@ import httpx
 
 from services import observability
 from services.errors import GatewayError
+from services.failures import is_block_page, kind_of, transport_kind
 from services.llm_gateway import CONNECTION_TEST_PROMPT, Generation
 
 API_BASE = "https://openrouter.ai/api/v1"
@@ -105,7 +106,7 @@ class OpenRouterGateway:
             raise GatewayError("No OpenRouter API key is configured.")
         problem = model_problem(self.model, self.free_only)
         if problem:
-            raise GatewayError(problem)
+            raise GatewayError(problem, "free_only_blocked")
 
     def generate(
         self,
@@ -178,19 +179,30 @@ class OpenRouterGateway:
         try:
             response = self.client.get(f"{API_BASE}/models", headers=headers)
         except httpx.TimeoutException as exc:
-            event["error"] = "OpenRouter timed out."
+            event.update(error="OpenRouter timed out.", error_kind="timeout")
             observability.record(event)
-            raise GatewayError(event["error"]) from exc
+            raise GatewayError(event["error"], "timeout") from exc
         except httpx.HTTPError as exc:
-            event["error"] = "OpenRouter could not be reached."
+            kind = transport_kind(exc)
+            message = TLS_MESSAGE if kind == "tls_interception" else "OpenRouter could not be reached."
+            event.update(error=message, error_kind=kind)
             observability.record(event)
-            raise GatewayError(event["error"]) from exc
+            raise GatewayError(message, kind) from exc
         event["http_status"] = response.status_code
         event["latency_ms"] = int((time.perf_counter() - started) * 1000)
-        if response.status_code >= 400:
-            event["error"] = _status_message(response.status_code)
+        if is_block_page(response):
+            message = (
+                f"The OpenRouter API returned a web page instead of JSON (status {response.status_code}). "
+                "A network filter or proxy is probably blocking access."
+            )
+            event.update(error=message, error_kind="network_restricted")
             observability.record(event)
-            raise GatewayError(event["error"])
+            raise GatewayError(message, "network_restricted")
+        if response.status_code >= 400:
+            kind = _status_kind(response.status_code)
+            event.update(error=_status_message(response.status_code), error_kind=kind)
+            observability.record(event)
+            raise GatewayError(event["error"], kind)
         try:
             rows = response.json().get("data")
             if not isinstance(rows, list):
@@ -251,6 +263,7 @@ class OpenRouterGateway:
             self._check_payload(payload)
         except GatewayError as exc:
             event["error"] = str(exc)
+            event["error_kind"] = kind_of(exc)
             event["latency_ms"] = int((time.perf_counter() - started) * 1000)
             observability.record(event)
             raise
@@ -266,9 +279,9 @@ class OpenRouterGateway:
         )
         problem = self._paid_route(payload, event["provider_cost_usd"])
         if problem:
-            event.update(status="error", error=problem)
+            event.update(status="error", error=problem, error_kind="free_only_blocked")
             observability.record(event)
-            raise GatewayError(problem)
+            raise GatewayError(problem, "free_only_blocked")
         event["estimated_cost_usd"] = observability.estimate_event_cost(self.settings, event)
         observability.record(event)
         return payload, event
@@ -315,36 +328,45 @@ class OpenRouterGateway:
         url = f"{API_BASE}/chat/completions"
         headers = {"Authorization": f"Bearer {self._api_key}", "X-Title": "Jurisavya AI"}
         retries = 2
-        last_error = "OpenRouter request failed."
+        last_error, last_kind = "OpenRouter request failed.", "network_unreachable"
         for attempt in range(retries + 1):
             event["attempts"] = attempt + 1
             try:
                 response = self.client.post(url, headers=headers, json=body)
             except httpx.TimeoutException as exc:
-                last_error = "OpenRouter timed out."
+                last_error, last_kind = "OpenRouter timed out.", "timeout"
                 if attempt < retries:
                     time.sleep(self.retry_delay * (2**attempt))
                     continue
-                raise GatewayError(last_error) from exc
+                raise GatewayError(last_error, last_kind) from exc
             except httpx.HTTPError as exc:
-                last_error = "OpenRouter could not be reached."
+                if transport_kind(exc) == "tls_interception":
+                    # Retrying cannot help, and certificate verification is never turned off.
+                    raise GatewayError(TLS_MESSAGE, "tls_interception") from exc
+                last_error, last_kind = "OpenRouter could not be reached.", "network_unreachable"
                 if attempt < retries:
                     time.sleep(self.retry_delay * (2**attempt))
                     continue
-                raise GatewayError(last_error) from exc
+                raise GatewayError(last_error, last_kind) from exc
             status = response.status_code
             event["http_status"] = status
+            if is_block_page(response):
+                raise GatewayError(
+                    f"The OpenRouter API returned a web page instead of JSON (status {status}). "
+                    "A network filter or proxy is probably blocking access.",
+                    "network_restricted",
+                )
             if status in {408, 429, 502, 503} and attempt < retries:
-                last_error = _status_message(status)
+                last_error, last_kind = _status_message(status), _status_kind(status)
                 time.sleep(self.retry_delay * (2 ** (attempt + 1)))
                 continue
             if status >= 400:
-                raise GatewayError(_status_message(status))
+                raise GatewayError(_status_message(status), _status_kind(status))
             try:
                 return response.json()
             except (json.JSONDecodeError, ValueError) as exc:
-                raise GatewayError("OpenRouter returned malformed JSON.") from exc
-        raise GatewayError(last_error)
+                raise GatewayError("OpenRouter returned malformed JSON.", "outage") from exc
+        raise GatewayError(last_error, last_kind)
 
 
 def _status_message(status: int) -> str:
@@ -366,6 +388,19 @@ def _status_message(status: int) -> str:
     if status == 400:
         return "OpenRouter rejected the request (status 400). The model may not support structured output."
     return f"OpenRouter request failed with status {status}."
+
+
+TLS_MESSAGE = (
+    "The TLS certificate presented for openrouter.ai could not be verified. A network device may be inspecting HTTPS traffic. "
+    "Certificate verification was not disabled."
+)
+
+
+def _status_kind(status: int) -> str:
+    return {
+        401: "auth", 402: "quota", 403: "request_rejected", 404: "model_unavailable",
+        408: "timeout", 429: "rate_limit", 502: "outage", 503: "outage",
+    }.get(status, "outage" if status >= 500 else "request_rejected")
 
 
 def _error_code(error) -> str:

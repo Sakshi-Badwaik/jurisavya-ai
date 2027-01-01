@@ -17,8 +17,9 @@ from services import observability
 from services.ai_session import legacy_route
 from services.citations import build_citation
 from services.errors import GatewayError
+from services.failures import describe
 from services.retrieval import operative_sentences, parsed_json, reports_conflict, unsupported_content
-from services.risk_engine import ABSENCE_CATEGORIES, ABSENCE_FIELDS, absent_provisions, ai_finding
+from services.risk_engine import ABSENCE_CATEGORIES, ABSENCE_FIELDS, ai_finding, provision_checks
 from services.textutil import normalize_space
 
 FieldMatcher = Callable[[str], bool]
@@ -105,14 +106,18 @@ def analyze_contract(chunks: list[dict], filename: str, settings=None, gateway=N
         verified = verified_ai_review(chunks, filename, settings, route.generator)
     except GatewayError as exc:
         verified = None
-        reason = str(exc)
+        reason, failure = str(exc), describe(exc)
     else:
         reason = "The model output could not be verified against the document."
+        failure = describe(GatewayError(reason, "invalid_output"))
     if verified is None:
         # Never switch to another provider. The rule result is labeled with the reason.
-        observability.record({"operation": "fallback", "status": "fallback", "error": reason, "provider": route.provider})
+        observability.record(
+            {"operation": "fallback", "status": "fallback", "error": reason, "error_kind": failure["kind"], "provider": route.provider}
+        )
         ruled["mode"] = "rule_based_fallback"
         ruled["fallback_reason"] = reason
+        ruled["failure"] = failure
         ruled["generation_provider"] = route.provider
         ruled["requested_model"] = route.requested_model
         return ruled
@@ -174,8 +179,7 @@ def verified_ai_review(chunks: list[dict], filename: str, settings, gateway) -> 
         else:
             fields.append(_empty_field(key, label))
 
-    blob = "\n".join(chunk["text"] for chunk in chunks).lower()
-    missing = set(absent_provisions(blob))
+    missing = {check["category"] for check in provision_checks(chunks) if check["status"] == "not_detected"}
     extracted = {field["key"]: field for field in fields if field["status"] == "extracted"}
     # A verified quote of a provision contradicts any claim that the provision is missing.
     resolved = {
@@ -205,7 +209,7 @@ def verified_ai_review(chunks: list[dict], filename: str, settings, gateway) -> 
                 "paragraph": None,
                 "section": None,
                 "location": "Whole document",
-                "note": "The document was reviewed and this provision was not found.",
+                "note": "The model and keyword search found no wording for this provision. That does not prove it is absent.",
             }
             ai_risks.append(ai_finding(item.category, "Low", "absence", citation, _clean_rationale(rationale, [])))
             continue

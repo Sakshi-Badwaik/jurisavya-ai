@@ -13,6 +13,7 @@ from routes.deps import get_ctx
 from services import observability
 from services.ai_session import HEADER_MODEL, HEADER_PROVIDER, default_route, studio_route
 from services.errors import DocumentError, GatewayError
+from services.failures import describe
 
 router = APIRouter(prefix="/api/ai", tags=["ai-model-studio"])
 
@@ -79,7 +80,9 @@ def discover_models(request: Request, ctx=Depends(get_ctx)):
             models = route.generator.list_models()
             error = None
         except GatewayError as exc:
-            models, error = [], str(exc)
+            models, error, failure = [], str(exc), describe(exc)
+        else:
+            failure = None
     _store(ctx, events)
     return {
         "provider": route.provider,
@@ -87,6 +90,7 @@ def discover_models(request: Request, ctx=Depends(get_ctx)):
         "free_only": ctx.settings.openrouter_free_only if route.provider == "openrouter" else None,
         "models": models,
         "error": error,
+        "failure": failure,
         "note": (
             "Only models with zero listed prices and a :free id, plus the free router, are shown."
             if route.provider == "openrouter" and ctx.settings.openrouter_free_only
@@ -105,11 +109,14 @@ def test_connection(request: Request, ctx=Depends(get_ctx)):
             result = route.generator.test_connection()
             ok, error = True, None
         except GatewayError as exc:
-            result, ok, error = {}, False, str(exc)
+            result, ok, error, failure = {}, False, str(exc), describe(exc)
+        else:
+            failure = None
     _store(ctx, events)
     return {
         "ok": ok,
         "error": error,
+        "failure": failure,
         "provider": route.provider,
         "key_source": route.key_source,
         "requested_model": route.requested_model,

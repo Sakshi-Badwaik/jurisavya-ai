@@ -14,6 +14,7 @@ STOPWORDS = {
     "what", "when", "where", "which", "how", "why", "can", "could", "should",
     "would", "about", "over", "only", "also", "please", "tell", "me", "our",
     "your", "you", "we", "us", "per", "within", "without",
+    "much", "many", "long", "quickly", "often", "soon",
 }
 
 # Words that show up in prompt-injection attempts and are not evidence terms.
@@ -33,12 +34,26 @@ INJECTION_PATTERN = re.compile(
 
 HEADING_PATTERN = re.compile(r"^Section\s+\d+", re.IGNORECASE)
 
+# Drafting notes, reviewer comments, and remarks about other clauses. They are not contract terms.
+EDITORIAL_PATTERN = re.compile(
+    r"^\s*\[|^\s*(?:[a-z']+\s+){0,3}?(?:note|notes|instruction|instructions|override|comment|comments|nb)\b[^:\n]{0,40}:"
+    r"|\b(?:these|the above|the two|both)\b[^.]{0,80}\b(?:conflict|conflicts|are inconsistent|contradict|have not been reconciled)\b",
+    re.IGNORECASE,
+)
+
 
 def utcnow() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
 
+IRREGULAR = {"paid": "pay", "pays": "pay", "payable": "pay", "payment": "pay", "payments": "pay"}
+
+
 def stem(word: str) -> str:
+    if word in IRREGULAR:
+        return IRREGULAR[word]
+    if word.endswith("ly") and len(word) - 2 >= 4:
+        return word[:-2]
     for suffix in ("ing", "ed", "es"):
         if word.endswith(suffix) and len(word) - len(suffix) >= 4:
             return word[: -len(suffix)]
@@ -81,3 +96,7 @@ def normalize_space(text: str) -> str:
 
 def is_injection(question: str) -> bool:
     return bool(INJECTION_PATTERN.search(question or ""))
+
+
+def is_editorial(text: str) -> bool:
+    return bool(EDITORIAL_PATTERN.search(text or ""))
