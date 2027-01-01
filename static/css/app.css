@@ -124,6 +124,8 @@ code { font-family: var(--mono); font-size: 0.85em; background: #f1f5f9; padding
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .disclaimer { margin: 0; padding: var(--space-2) var(--space-6); background: #fffbeb; color: #78350f; border-bottom: 1px solid #fde68a; font-size: var(--text-sm); }
+.portfolio-banner { margin: 0; padding: var(--space-2) var(--space-6); background: var(--slate); color: #e2e8f0; font-size: var(--text-sm); border-bottom: 2px solid var(--gold); }
+.portfolio-banner strong { color: var(--gold); }
 .walkthrough {
   display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3);
   padding: var(--space-3) var(--space-6); background: var(--slate); color: #ffffff; font-size: var(--text-sm);
@@ -413,7 +415,7 @@ dialog::backdrop { background: rgba(15, 23, 42, 0.55); }
   .topbar { padding: var(--space-2) var(--space-4); }
   .topbar h2 { font-size: var(--text-lg); }
   .mode-pill { max-width: 200px; }
-  .disclaimer, .walkthrough { padding-left: var(--space-4); padding-right: var(--space-4); }
+  .disclaimer, .portfolio-banner, .walkthrough { padding-left: var(--space-4); padding-right: var(--space-4); }
   main { padding: var(--space-4) var(--space-4) 48px; }
   .copilot-grid, .grid-2 { grid-template-columns: minmax(0, 1fr); }
   .side-panel { position: static; }

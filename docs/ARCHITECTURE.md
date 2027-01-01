@@ -33,6 +33,26 @@ The corpus is three short fictional contracts plus whatever the owner uploads lo
 
 `VERCEL` or `APP_MODE=hosted` selects `SampleRepository`, which re-reads the three files for each request and raises on every write. Any other setting uses `SqliteRepository`. Cloud AI is forced off in hosted mode even if a key is present in the environment. The config endpoint never returns the key.
 
+## Vercel deployment architecture
+
+```mermaid
+flowchart LR
+  visitor[Visitor browser] --> edge[Vercel edge: HTTPS]
+  edge --> fn[One Python 3.14 function: app.py]
+  fn --> static[static/ and templates/ served by FastAPI]
+  fn --> samples[sample_documents/ via SampleRepository, read-only]
+  fn --> saved[evaluation/results/*.json, read-only]
+  fn -. never .-> providers[Gemini / OpenRouter]
+  fn -. never .-> disk[(SQLite or any write)]
+```
+
+- Vercel's FastAPI support finds `app` in `app.py` and runs the whole app as one function. `.python-version` pins 3.14; `requirements.txt` holds only the ten runtime pins.
+- `static/` is served by `app.mount` inside the function, not by the CDN, because the top-level middleware that sets the Content-Security-Policy and other security headers must apply to every response.
+- `vercel.json` only sets `functions["app.py"].excludeFiles` to drop tests, docs, scripts, and development datasets from the bundle. Everything hosted mode reads stays: templates, static files, samples, prompts, the sample repository, the evaluation modules, the golden and live datasets, and the saved results. `tests/test_release_readiness.py` checks that no runtime path is excluded.
+- There is no startup work in hosted mode: the lifespan hook initializes and seeds SQLite only in local mode.
+- Per-visitor state (feedback, session counters) lives in the browser's `sessionStorage`. The function is stateless, so cold starts and scaling lose nothing.
+- `scripts/hosted_bundle_smoke.py` reproduces this locally: it copies only the bundled files into a read-only folder and runs the app there with `VERCEL=1` and decoy keys.
+
 ## RAG path
 
 1. Validate the file type, size, and magic bytes.

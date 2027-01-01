@@ -20,7 +20,7 @@ System fonts only. Components are plain CSS classes in `static/css/app.css`: but
 - **Workspace:** Overview, Legal Copilot, Document Library, Contract Intelligence, Risk Intelligence
 - **AI Intelligence:** AI Analytics, Model Benchmarking, AI Model Studio (local mode only), Responsible AI
 
-The top bar shows the group, the screen title, a mode label, and Guide. Hosted mode adds Reset demo and hides Studio, upload, and Configure AI. A skip link leads to the content, the screen title takes focus on navigation, and Escape closes the mobile menu.
+The top bar shows the group, the screen title, a mode label, and Guide. Hosted mode adds Reset demo and hides Studio, upload, and Configure AI. Below the disclaimer, hosted mode shows a "Portfolio demonstration" banner: answers are quoted extracts and rule-based review, not live LLM output, and cloud AI and semantic RAG are available locally. A skip link leads to the content, the screen title takes focus on navigation, and Escape closes the mobile menu.
 
 The mode label has one source (`currentRoute()` in `app.js`) and is repeated in the top bar, the Overview hero, and above the conversation: Local · extractive, Extractive · chosen for this tab, Studio · provider and model, Administrator cloud AI, or Hosted demo.
 

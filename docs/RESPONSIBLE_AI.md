@@ -77,6 +77,10 @@ A conflict finding quotes both operative clauses. Each finding shows whether it 
 
 The Responsible AI screen restates the disclaimer and covers document-grounded answers, semantic and lexical retrieval, evidence verification, citation validation, abstention, prompt injection limits, provider data sharing, temporary API credentials, human legal oversight, synthetic documents only, and evaluation limits, followed by a hosted-versus-local capability table. Every answer carries a source label: Semantic RAG (cloud retrieval and generation), Lexical RAG + cloud generation, Extractive answer (no model), Extractive fallback, or Guardrail (not sent to a model). Abstentions add "Insufficient evidence". Fallbacks say why and state that no other provider was tried. The benchmarking screen keeps historical live, offline, mocked, replay, and human-reviewed results apart and never compares scores across datasets.
 
+## Public demo labeling
+
+The hosted portfolio demo shows a "Portfolio demonstration" banner under the disclaimer. It says the public demo answers with quoted extracts and rule-based review only, that no AI model is called so answers are not live LLM output, that cloud AI (Gemini or OpenRouter) and semantic RAG are available when the project runs locally, and that uploads are off. The Library's index panel says the hosted demo builds no semantic index and calls no embedding model. Saved results on Model Benchmarking are historical runs from a local machine, labeled by date and mode; the hosted demo cannot start a new one. Browser acceptance checks the banner text and that override headers cannot turn cloud AI on.
+
 ## Legal limitations
 
 The disclaimer on every screen says Jurisavya AI is not a substitute for a qualified legal professional. Provisions that were not detected are review gaps, not proof of absence or findings that the law was broken. No result in this repository has been reviewed by a lawyer. Nothing here claims production legal accuracy. The sample agreements are labeled synthetic.

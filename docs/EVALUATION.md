@@ -22,6 +22,22 @@ Connection failures are reported apart from model-quality failures. A provider t
 
 Without `--live`, the live script runs the extractive arm only, makes no network call, and writes no file. The provider comparison without `--live` prints its plan and the embedding-cache status, and writes no result file.
 
+## Release candidate v1.0.0-rc.1, measured offline on 2027-01-01
+
+No live API call was made, and the Phase 5 held-out split was not rerun.
+
+| Check | Result |
+| --- | --- |
+| Automated tests | 186 passed: 95 offline deterministic, 91 mocked provider |
+| Golden set | 31/31 |
+| Phase 5 dev split, extractive | 13/13; answer and citation correctness 100% (9/9); abstention 4/4; risk precision and recall 100% |
+| Original 25-question set, extractive | 14/25; answer and citation correctness 35% (6/17); abstention 8/8; risk precision and recall 100% (23/23) |
+| Replay of recorded live outputs | 17/17, none rejected by the current verifier |
+| Browser acceptance (desktop, mobile, hosted) | 89/89 |
+| Hosted bundle smoke test (read-only copy of the Vercel bundle, decoy keys) | 27/27; no server errors; no decoy key in the config response, chat response, or server log; no file written |
+
+The historical live figures (Gemini 24/25 on the original set, 5/5 in the provider comparison) are unchanged and were not rerun.
+
 ## Deterministic golden set (extractive)
 
 - Cases: 31 run, 31 passed

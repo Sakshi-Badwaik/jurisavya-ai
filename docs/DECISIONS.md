@@ -27,3 +27,23 @@ As of the December 2026 Gemini docs, `gemini-3.5-flash-lite` is a current low-co
 ## No Streamlit in the deploy manifest
 
 Streamlit was installed earlier in the virtual environment and is unused. `requirements.txt` lists only what the FastAPI app imports.
+
+## Vercel native FastAPI, no adapter
+
+Vercel's Python runtime detects the `app` object in `app.py` and supports Python 3.14 through `.python-version`. That avoids an `api/` wrapper, a custom build command, and any Node.js tooling. The Vercel CLI is not needed; the project is imported from GitHub in the dashboard.
+
+## `vercel.json` only trims the bundle
+
+Vercel bundles every reachable file and does not tree-shake. `functions["app.py"].excludeFiles` drops tests, docs (about 4 MB, mostly screenshots), scripts, and the development datasets, so the function carries about 1.2 MB of project files. Files the hosted app reads at runtime are never excluded, and a test enforces that. Nothing is removed from the repository.
+
+## Static files stay inside the function
+
+FastAPI serves `static/` through `app.mount`. Because the app has top-level middleware that sets the Content-Security-Policy, `nosniff`, and `no-referrer` headers, Vercel keeps those files in the function instead of moving them to its CDN. The small latency cost is worth having the same security headers on every asset.
+
+## The public demo says it is a demo
+
+A portfolio visitor cannot tell an extractive quote from model output by looking at it. The hosted page therefore carries a banner stating that no AI model is called, that answers are not live LLM output, and that cloud AI and semantic RAG run locally. The index panel says the same in context. Hiding the limits would make the evaluation figures look like they describe the public demo.
+
+## Public cloud AI and public BYOK stay off
+
+Accepting a key or spending a managed key on a public site needs authentication, rate limits, abuse controls, and a retention policy. None exist, so hosted mode refuses Studio and AI headers regardless of configuration.

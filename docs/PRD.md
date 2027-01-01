@@ -86,6 +86,15 @@ P0 is the local review path and the tests that protect it. P1 is optional Gemini
 - The golden set meets the stated targets on the fictional corpus, and the report says so only after a real run.
 - The browser acceptance script passes on desktop and mobile with no console errors, CSP violations, or failed requests.
 
+## Portfolio release requirements (Phases 7 and 8)
+
+- The public demo runs on Vercel's native FastAPI support with `APP_MODE=hosted`, `AI_ENABLED=false`, no API keys, and no database.
+- A visible "Portfolio demonstration" banner says hosted answers are quoted extracts, not live LLM output, and that cloud AI and semantic RAG are available locally.
+- Hosted mode ignores AI override headers and environment variables, refuses Studio, upload, delete, and index calls, writes nothing, and shows only saved evaluation results.
+- The function bundle excludes tests, docs, scripts, and development datasets, but keeps every file hosted mode reads.
+- Release acceptance: all tests pass, golden 31/31, dev 13/13, replay 17/17, browser acceptance and the read-only hosted bundle smoke test pass, and a secret scan of tracked files and history finds nothing.
+- README, case study, demo script, and deployment runbook make no claim of legal accuracy, usage, or validated business outcomes.
+
 ## Success metrics
 
 North Star: the percentage of contract-review tasks that finish with a verified supporting excerpt.

@@ -553,6 +553,12 @@ def run_hosted(browser: Browser, results: list, shots: dict) -> None:
     b.viewport(1440, 900)
     b.open()
     check("Mode label says hosted demo", b.js("document.querySelector('#mode-pill').textContent.startsWith('Hosted demo')"))
+    check("Portfolio banner explains extractive-only answers and the local version",
+          b.js("(() => { const n = document.querySelector('#portfolio-banner'); return !n.classList.contains('hidden') && n.textContent.includes('not live LLM output') && n.textContent.includes('available when the project runs locally'); })()"))
+    studio = b.js("fetch('/api/ai/test', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-AI-Provider': 'gemini', 'X-AI-Key': 'fake-hosted-header-key', 'X-AI-Consent': 'granted'}, body: '{}'}).then((r) => r.status)")
+    check("Studio API is refused even with override headers", studio == 403, str(studio))
+    chat = b.js("fetch('/api/chat', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-AI-Provider': 'gemini', 'X-AI-Key': 'fake-hosted-header-key', 'X-AI-Consent': 'granted'}, body: JSON.stringify({document_id: 'sample-mutual-nda', question: 'What is the governing law?'})}).then((r) => r.json()).then((p) => p.mode_label)")
+    check("Chat ignores AI override headers and stays extractive", chat == "extractive", str(chat))
     check("AI Model Studio is hidden", b.js("document.querySelector('#studio-nav').classList.contains('hidden')"))
     check("Upload and Configure AI actions are hidden", b.js("[...document.querySelectorAll('[data-local-only], [data-studio-only]')].every((n) => n.classList.contains('hidden'))"))
     status = b.js("(() => { const form = new FormData(); form.append('file', new File(['SYNTHETIC test text'], 'hosted.txt', {type: 'text/plain'})); return fetch('/api/documents/upload', {method: 'POST', body: form}).then((r) => r.status); })()")
@@ -566,6 +572,8 @@ def run_hosted(browser: Browser, results: list, shots: dict) -> None:
     check("Questions get extractive answers", b.wait("document.querySelector('#chat-log').textContent.includes('Extractive answer')", 20))
     b.js("document.querySelector('.nav-item[data-screen=library]').click()")
     check("Library explains hosted limits", b.js("!document.querySelector('#hosted-library-note').classList.contains('hidden')"))
+    check("Index panel does not offer Studio embeddings", b.wait("document.querySelector('#index-panel').textContent.includes('builds no semantic index')")
+          and not b.js("document.querySelector('#index-panel').textContent.includes('Studio')"))
     shots["hosted_library"] = b.shot("hosted-library")
 
 

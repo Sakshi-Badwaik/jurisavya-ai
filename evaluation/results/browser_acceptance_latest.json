@@ -1,8 +1,8 @@
 {
-  "finished_at": "2027-01-01T12:34:39Z",
+  "finished_at": "2027-01-01T12:50:24Z",
   "browser": "Google Chrome (headless, local install) via the DevTools Protocol",
-  "passed": 85,
-  "total": 85,
+  "passed": 89,
+  "total": 89,
   "checks": [
     {
       "check": "Overview loads with KPIs",
@@ -385,6 +385,21 @@
       "detail": ""
     },
     {
+      "check": "Hosted: Portfolio banner explains extractive-only answers and the local version",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "Hosted: Studio API is refused even with override headers",
+      "passed": true,
+      "detail": "403"
+    },
+    {
+      "check": "Hosted: Chat ignores AI override headers and stays extractive",
+      "passed": true,
+      "detail": "extractive"
+    },
+    {
       "check": "Hosted: AI Model Studio is hidden",
       "passed": true,
       "detail": ""
@@ -420,6 +435,11 @@
       "detail": ""
     },
     {
+      "check": "Hosted: Index panel does not offer Studio embeddings",
+      "passed": true,
+      "detail": ""
+    },
+    {
       "check": "No JavaScript console errors or CSP violations",
       "passed": true,
       "detail": ""
@@ -450,7 +470,8 @@
   },
   "console_errors": [],
   "failed_requests": [
-    "[hosted] 403 DELETE http://127.0.0.1:57800/api/documents/sample-mutual-nda (from anonymous)",
-    "[hosted] 403 POST http://127.0.0.1:57800/api/documents/sample-mutual-nda/index (from anonymous)"
+    "[hosted] 403 POST http://127.0.0.1:59779/api/ai/test (from anonymous)",
+    "[hosted] 403 DELETE http://127.0.0.1:59779/api/documents/sample-mutual-nda (from anonymous)",
+    "[hosted] 403 POST http://127.0.0.1:59779/api/documents/sample-mutual-nda/index (from anonymous)"
   ]
 }

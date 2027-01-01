@@ -3,7 +3,7 @@
 ## Start
 
 ```bash
-cd ~/Projects/jurisavya-ai
+cd jurisavya-ai
 source .venv/bin/activate
 python -m uvicorn app:app --reload
 ```
@@ -28,17 +28,15 @@ Follow `docs/DEPLOYMENT.md` only after an explicit deploy approval. Public visit
 
 Create `.env` from `.env.example` locally. Set `AI_ENABLED=true`, the Gemini key, `GEMINI_MODEL`, and `GEMINI_EMBEDDING_MODEL`. Keep the same embedding model for documents and questions. If a call fails, the copilot shows the error and the extractive quote. Do not commit `.env`.
 
-Current local state, as of 2027-01-01:
-- `.env` is ignored by Git.
-  - It contains a Gemini key and an OpenRouter key, with `OPENROUTER_MODEL=openrouter/free` and `OPENROUTER_FREE_ONLY=true`.
-  - It currently has `AI_ENABLED=false` and blank `GEMINI_MODEL` and `GEMINI_EMBEDDING_MODEL`, so the administrator's cloud AI is off and the index panel shows "Cloud AI off".
-- To restore the Phase 3 Gemini setup, set:
+Local setup notes:
+- `.env` is ignored by Git. With `AI_ENABLED=false` the administrator's cloud AI is off and the index panel shows "Cloud AI off". OpenRouter settings are `OPENROUTER_MODEL=openrouter/free` and `OPENROUTER_FREE_ONLY=true`.
+- To reproduce the Phase 3 Gemini setup, set:
   - `AI_ENABLED=true`
   - `GEMINI_MODEL=gemini-3.5-flash-lite`
   - `GEMINI_EMBEDDING_MODEL=gemini-embedding-2`
   - `EMBEDDING_DIMENSIONS=768`
   - optionally, the three `GEMINI_*_USD_PER_MILLION` prices
-- `data/jurisavya.db` still holds 3 documents, 35 chunks, and 35 `gemini-embedding-2` vectors at 768 dimensions. They are reused as soon as the embedding model setting matches again. The `ai_events` table gained `provider`, `key_source`, `requested_model`, and `provider_cost_usd` columns through an in-place migration.
+- Stored `gemini-embedding-2` vectors in `data/jurisavya.db` (768 dimensions for the three samples, 35 chunks) are reused as soon as the embedding model setting matches again. The `ai_events` table gained `provider`, `key_source`, `requested_model`, and `provider_cost_usd` columns through an in-place migration.
 - The Gemini key reported `serviceTier: standard` in Phase 3. Whether billing is enabled on the Google project is not visible through the API. Check AI Studio before running large evaluations.
 
 ## AI Model Studio and OpenRouter (Phase 4A)
@@ -124,6 +122,16 @@ No live API call was made. OpenRouter was not retried.
 - **Browser acceptance:** `python scripts/browser_acceptance.py` (local Chrome, no install). It found and fixed: a double-delete race in the confirmation dialog, a 182 px mobile overflow from screen-reader-only table text, and four badge colors below WCAG AA contrast.
 - **Results:** 172 tests passed (81 offline, 91 mocked); golden 31/31; dev 13/13; original extractive set 14/25; replay 17/17; browser 85/85.
 - **Before a commit:** `python -m evaluation.release_checks`, `python scripts/browser_acceptance.py`, then `docs/RELEASE_CHECKLIST.md`.
+
+## Phase 7 and 8 portfolio release candidate (2027-01-01)
+
+No live API call was made, OpenRouter was not retried, and the held-out split was not rerun. Nothing was pushed or deployed.
+- **Vercel readiness:** `vercel.json` trims development files from the function bundle (84 of 139 files kept, about 1.2 MB before dependencies). Every compiled dependency has a manylinux wheel for Python 3.14. `tests/test_release_readiness.py` covers the manifest, entrypoint, pins, and hosted lockdown.
+- **Hosted labeling:** a portfolio banner and an accurate index panel say hosted answers are extractive, not live LLM output.
+- **New checks:** `scripts/hosted_bundle_smoke.py` runs hosted mode from a read-only copy of the bundle with decoy keys; browser acceptance gained hosted banner and header-override checks.
+- **Docs:** recruiter README, [PORTFOLIO_CASE_STUDY.md](PORTFOLIO_CASE_STUDY.md), [DEMO_SCRIPT.md](DEMO_SCRIPT.md), a full [DEPLOYMENT.md](DEPLOYMENT.md) runbook, and refreshed PRD, business case, roadmap, decisions, architecture, responsible AI, and evaluation.
+- **Results:** 186 tests passed (95 offline, 91 mocked); golden 31/31; dev 13/13; original extractive set 14/25; replay 17/17; hosted bundle smoke 27/27; browser 89/89.
+- **Next owner steps:** push `main` and the `v1.0.0-rc.1` tag, then follow `docs/DEPLOYMENT.md`. Add the live URL to the README after the post-deployment checks pass.
 
 ## Gemini cloud demo
 

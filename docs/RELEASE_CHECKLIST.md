@@ -12,10 +12,11 @@ python -m evaluation.release_checks                       # refreshes the record
 python -m evaluation.evaluation_runner                    # golden set
 python -m evaluation.live_evaluation --dataset evaluation/phase5_dataset.json --split dev --subset full
 python -m evaluation.replay_recorded
+python scripts/hosted_bundle_smoke.py                     # hosted mode from a read-only copy of the Vercel bundle
 python scripts/browser_acceptance.py                      # needs local Google Chrome; installs nothing
 ```
 
-Expected as of 2027-01-01: 172 tests passed (81 offline, 91 mocked), golden 31/31, dev 13/13, replay 17/17, browser 85/85.
+Expected for v1.0.0-rc.1 (2027-01-01): 186 tests passed (95 offline, 91 mocked), golden 31/31, dev 13/13, replay 17/17, hosted bundle smoke 27/27, browser 89/89.
 
 Do not run the Phase 5 held-out split again. It was measured once and is no longer a clean estimate. Do not start any `--live` command without approval.
 
@@ -23,7 +24,9 @@ Do not run the Phase 5 held-out split again. It was measured once and is no long
 
 - [ ] `git status` shows no `.env`, `data/`, `*.db`, uploads, or `.venv/`
 - [ ] `git check-ignore .env data/jurisavya.db` confirms both are ignored
-- [ ] A key-pattern scan of tracked files and history finds nothing (print counts, never values)
+- [ ] A key-pattern scan of tracked files and history finds nothing (print counts, never values; the commands are in `docs/DEPLOYMENT.md`)
+- [ ] `vercel.json` excludes no runtime path (`tests/test_release_readiness.py` enforces this)
+- [ ] The hosted page shows the portfolio banner, and no doc claims hosted answers come from a live model
 - [ ] No `verify=False`, `CERT_NONE`, or `check_hostname=False` anywhere (a test enforces this)
 - [ ] `static/js/app.js` has no `innerHTML` and stores only the onboarding flag and hosted session counters (a test enforces this)
 - [ ] Hosted mode: `/api/config` reports `mode: hosted`, `ai_enabled: false`, `studio_enabled: false`, `uploads_enabled: false`; upload, delete, and index return 403 (the browser script checks these with a fake key present)
@@ -49,6 +52,6 @@ Start the app (`python -m uvicorn app:app --reload`; use `--port 8001` if 8000 i
 
 ## Checkpoint
 
-- [ ] Docs updated (README, PRD, ARCHITECTURE, EVALUATION, RESPONSIBLE_AI, HANDOVER, DEPLOYMENT, ROADMAP, PRODUCT_EXPERIENCE)
+- [ ] Docs updated (README, PORTFOLIO_CASE_STUDY, PRD, BUSINESS_CASE, ARCHITECTURE, DECISIONS, EVALUATION, RESPONSIBLE_AI, HANDOVER, DEMO_SCRIPT, DEPLOYMENT, ROADMAP, PRODUCT_EXPERIENCE)
 - [ ] `git add` specific paths; review `git diff --cached --stat`
 - [ ] Commit locally. No push, no deploy without approval.

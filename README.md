@@ -1,146 +1,218 @@
 # Jurisavya AI
 
-Legal Intelligence. Delivered with Clarity.
+**Legal Intelligence. Delivered with Clarity.**
 
-Jurisavya AI is a local-first portfolio prototype for evidence-backed contract review. It quotes fictional documents, marks missing terms as not found, and treats risk severity as a review priority. It is not a law firm and it does not give legal advice.
+Jurisavya AI is an evidence-backed contract review workspace, built as an AI product management portfolio project. It answers questions about a contract, extracts key provisions, and flags potential risks, and every result either quotes the contract or says that nothing was found. It runs fully offline without an API key, and can use Google Gemini or OpenRouter when you choose to.
 
-## Run it locally
+> **Live demo:** _URL to be added after the Vercel deployment is verified._ The public demo is extractive and rule-based only: no AI model is called, and uploads are off. Cloud AI and semantic RAG run in the local version.
 
-```bash
-cd ~/Projects/jurisavya-ai
-source .venv/bin/activate
-python -m uvicorn app:app --reload
+> **Not legal advice.** Jurisavya AI provides AI-assisted document analysis and legal information. It is not a substitute for advice from a qualified legal professional. All findings should be independently reviewed. Every document in this repository is fictional.
+
+![Overview](docs/screenshots/overview-desktop.png)
+
+## Why it exists
+
+Reviewing a contract starts with a slow first pass: finding the obligations, dates, money terms, and the clauses that need a lawyer's attention. Generic chatbots can speed that up, but they answer fluently even when the contract is silent, and they rarely show where an answer came from. Reviewers then have to re-check everything.
+
+Jurisavya AI explores a different product bet: **show the quote or abstain.** An answer that cannot be tied to the contract text is not shown.
+
+**Who it is for (target personas, not validated customers):** in-house counsel mapping a draft before a full read, contract managers comparing commercial terms, procurement and compliance reviewers, and business owners reading vendor paper.
+
+**Value proposition (a hypothesis):** a reviewer sees the clause, the exact quote, and the open question in one pass, so reading time goes to the paragraphs that matter.
+
+## What it does
+
+| Area | What you get |
+| --- | --- |
+| Legal Copilot | Questions about one selected contract. Answers quote the contract with page, section, and paragraph references, or say "Insufficient evidence". Each answer is labeled Semantic RAG, Lexical RAG + cloud generation, Extractive, Extractive fallback, or Guardrail. |
+| Document Library | Upload PDF, DOCX, or TXT (local only), duplicate detection, preview, semantic index status, delete with confirmation. |
+| Contract Intelligence | 17 provisions (parties, dates, payment, termination, liability, indemnification, IP, governing law, disputes, renewal, and more), each "Provision detected", "Provision not detected", or "Uncertain — requires review", with the supporting excerpt. |
+| Risk Intelligence | Potential risks prioritized High, Medium, or Low as a review priority, never a legal verdict. Conflicts quote both clauses. Drafting notes are listed separately and never used as evidence. |
+| AI Model Studio | Local only. Choose Gemini or OpenRouter, bring your own key for one browser tab, discover free models, test the connection, activate or disconnect. |
+| AI Analytics | Cloud requests, fallbacks by cause, latency percentiles, tokens, and estimated, provider-reported, and billed cost kept apart. Unknown cost stays "Unknown". |
+| Model Benchmarking | Saved evaluation results by dataset: historical live, offline, mocked, replay, and human-reviewed (none yet). OpenRouter reads "Not measured — network restricted", never 0%. |
+| Responsible AI | The limits of each mode, stated in the product. |
+
+<table>
+<tr>
+<td><img src="docs/screenshots/copilot-desktop.png" alt="Legal Copilot with expandable citations" width="100%"></td>
+<td><img src="docs/screenshots/risk-desktop.png" alt="Risk Intelligence with quoted evidence" width="100%"></td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/benchmarks-desktop.png" alt="Model Benchmarking grouped by dataset" width="100%"></td>
+<td><img src="docs/screenshots/copilot-mobile.png" alt="Legal Copilot on a phone" width="60%"></td>
+</tr>
+</table>
+
+More screens and a walkthrough: [docs/PRODUCT_EXPERIENCE.md](docs/PRODUCT_EXPERIENCE.md).
+
+## Architecture
+
+One FastAPI process serves a Jinja page, vanilla JavaScript, and JSON routes. There is no frontend framework, no external database, no vector database, and no local model.
+
+```mermaid
+flowchart LR
+  browser[Browser: HTML, CSS, vanilla JS]
+  api[FastAPI routes]
+  services[Parsing, retrieval, citation checks, rule engines]
+  sqlite[(SQLite: local mode)]
+  samples[Bundled synthetic contracts: hosted mode]
+  gemini[Google Gemini: optional]
+  openrouter[OpenRouter: optional, local only]
+  browser --> api --> services
+  services --> sqlite
+  services --> samples
+  services -. consent and key required .-> gemini
+  services -. consent and key required .-> openrouter
 ```
 
-Open http://127.0.0.1:8000
+### RAG pipeline
 
-The first local start creates `data/jurisavya.db` and imports three synthetic contracts when the library is empty. Swagger is at http://127.0.0.1:8000/docs
+1. **Ingest:** validate type, size, and file signature; extract text with page numbers (PDF) or paragraph numbers (DOCX, TXT); chunk by section.
+2. **Retrieve:**
+   - *Semantic (cloud):* Gemini embeddings per chunk, cached in SQLite, ranked by exact NumPy cosine similarity within the selected document only.
+   - *Lexical (offline):* stemmed word overlap with a small contract-synonym table; headings are never quoted.
+3. **Generate (cloud, optional):** the model answers from the retrieved chunks only, as structured JSON with citations.
+4. **Verify:** every citation must appear word for word in its chunk, every number in the answer must appear in a cited quote, no verdict language is allowed, and a reported conflict must cite both clauses.
+5. **Degrade gracefully:** if generation fails or verification rejects the answer, the user sees a labeled extractive quote and the reason. No other provider is tried silently.
 
-## Screens
+### Multi-provider AI and BYOK
 
-The sidebar has two groups. **Workspace:** Overview, Legal Copilot, Document Library, Contract Intelligence, Risk Intelligence. **AI Intelligence:** AI Analytics, Model Benchmarking, AI Model Studio (local only), Responsible AI. On phones the sidebar becomes a menu. A five-step guide and a sample walkthrough run without any key. `docs/PRODUCT_EXPERIENCE.md` describes each screen, with screenshots in `docs/screenshots/`.
+- **Providers:** Gemini (generation and embeddings) and OpenRouter (generation only). Generation and retrieval are configured independently, so OpenRouter can answer over Gemini semantic retrieval or over local lexical retrieval.
+- **Free-only OpenRouter:** only `openrouter/free` and verified `:free` models are allowed; an answer is discarded if OpenRouter reports a charge.
+- **Bring your own key (local only):** a key entered in AI Model Studio stays in that browser tab's memory and is sent in a header with each AI request after explicit consent. It is never written to the database, logs, browser storage, or URLs. Reloading the page forgets it.
+- **Failure recovery:** network restrictions, TLS interception, outages, rejected keys, rate limits, and quota errors are named, classified as connection, quality, or policy failures, and offered three recovery actions: change provider, test connection, or continue in extractive mode. TLS verification is never disabled.
 
-## What works
+### Local and hosted modes
 
-- Dashboard counts from the local database
-- Document upload for PDF, DOCX, and TXT up to 4 MB, with duplicate detection and deletion
-- Extractive Q&A restricted to the selected document, with citations and abstention
-- Rule-based contract fields and potential-risk findings with quoted evidence
-- Feedback and usage analytics
-- A 31-case golden set. The latest local run passed every case.
-- Optional Gemini answers and per-chunk semantic embeddings, cached in SQLite, off unless you configure them
-- A mode label on every answer: cloud AI, extractive, extractive fallback (with the reason), or guardrail
-- Named provider failures, with Change provider, Test connection, and Continue in extractive mode actions. The failures are: network restricted, TLS certificate not verified, outage, key rejected, rate limit, and quota.
-- Risk review that needs two operative clauses for a conflict. It lists drafting notes separately and labels standard provisions "Provision detected", "Uncertain — requires review", or "Provision not detected"
-- Index status and re-index controls in the library
-- AI observability: model, retrieval method, chunk ids, tokens, latency, errors, fallbacks, and paid-tier-equivalent cost. Actual billed cost is shown as unknown.
-- An opt-in live evaluation that compares cloud AI with the extractive baseline
-- An analytics screen that keeps these apart: offline tests, mocked provider tests, dev and held-out dataset runs, live AI results, connection failures, model-quality failures, automated faithfulness, and human review
-- AI Model Studio (local only): pick Gemini or OpenRouter, use the administrator key or your own key held in browser memory, discover free models, test the connection, then activate or disconnect
-- A hosted demo mode that reads the bundled contracts and refuses uploads
-- Model Benchmarking from saved result files only: historical live, offline extractive, mocked, replay, and human-reviewed results, grouped by dataset so they are never compared across datasets. OpenRouter reads "Not measured — network restricted", never 0%.
-- A benchmark runner preview (dataset, cases, requests, cost when known, limitations). It cannot start a live run; live runs are command-line only, with approval.
-- AI Analytics latency percentiles (p50/p90) per provider, token totals, and estimated, provider-reported, and billed cost kept apart. Billed cost is "Unknown".
-
-## Modes
-
-| Mode | When | What it does |
+| | Local | Hosted portfolio demo (Vercel) |
 | --- | --- | --- |
-| Local extractive | Default | SQLite, uploads, lexical retrieval, rule-based review. No API key. |
-| Local cloud AI | `AI_ENABLED=true` and a Gemini key | Adds grounded generation and cosine retrieval. Falls back to extractive answers if the call fails. |
-| Hosted demo | `VERCEL` is set or `APP_MODE=hosted` | Bundled contracts only. No database writes, no uploads, no public cloud calls. Browser-session metrics. |
+| Documents | Bundled samples and your synthetic uploads | Three bundled synthetic contracts, read-only |
+| Answers | Extractive by default; Gemini or OpenRouter with consent | Extractive and rule-based only |
+| Cloud AI, Studio, BYOK | Available | Off, even if keys or headers are supplied |
+| Uploads, delete, indexing | Available | Refused with 403 |
+| Storage | SQLite in `data/` | Nothing written; activity counters live in the browser tab |
+| Evaluations | Offline runs on demand; live runs from the command line with approval | Saved results only |
 
-Lexical answers are labeled extractive. They are not described as semantic search.
+Hosted mode turns on when `VERCEL` is set or `APP_MODE=hosted`, and cannot be switched off by request headers or other environment variables. Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
-## Tests
+## Responsible AI
 
-```bash
-python -m pytest
-```
+- Quote the source or abstain; never invent clauses, statutes, or scores.
+- Severity is a review priority, not a legal conclusion. There is no overall "safety" score.
+- Documents are treated as data: planted instructions aimed at AI systems are skipped and never quoted as evidence.
+- Cloud calls need consent; the hosted demo never makes one.
+- Synthetic documents only. Free tiers may log submitted text.
 
-The last run in this workspace: **172 passed**, all with no network:
-- 81 offline deterministic tests, including release checks, evidence quality, benchmarking, UI safety, and retrieval
-- 91 mocked provider tests: Gemini, OpenRouter, Studio, provider comparison, and provider failures
+More: [docs/RESPONSIBLE_AI.md](docs/RESPONSIBLE_AI.md).
 
-`python -m evaluation.release_checks` runs the suite and the golden set and saves the categorized record that the dashboard shows.
+## Evaluation results
 
-Browser acceptance (needs a local Google Chrome, nothing to install):
+All datasets are small, synthetic, and written by the same author as the rules and prompts, so these are consistency checks on a fictional corpus, not accuracy claims. No result has been reviewed by a lawyer.
 
-```bash
-python scripts/browser_acceptance.py
-```
+**Historical live comparison (original 25-question dataset, 31 Dec 2026, Gemini `gemini-3.5-flash-lite` with `gemini-embedding-2` at 768 dimensions):**
 
-It starts its own server on a free port with a temporary database, drives headless Chrome through the DevTools Protocol, and checks every screen on desktop and mobile, console and CSP errors, failed requests, overflow, keyboard focus, contrast, and hosted mode. Provider failures are simulated by intercepting the page's own requests. The last run passed 85/85.
-
-The extractive golden set passed 31/31 on the fictional corpus. No live OpenRouter request has been made by the test suite or by the assistant.
-
-A live comparison against Gemini is opt-in and never runs on a dashboard refresh:
-
-```bash
-python -m evaluation.live_evaluation --live --subset core   # 5 cases
-python -m evaluation.live_evaluation --live --subset full   # 25 questions + 5 risk cases
-```
-
-Latest full run (2026-12-31), which includes two held-out contracts:
-
-| | Extractive | Live cloud AI |
+| | Extractive baseline | Gemini semantic RAG |
 | --- | --- | --- |
 | Cases passed | 12/25 | 24/25 |
 | Answer correctness | 24% | 100% |
 | Citation correctness | 24% | 94% |
-| Abstention | 100% | 100% |
+| Abstention on unanswerable questions | 100% | 100% |
 | Risk precision / recall | 79% / 83% | 100% / 100% |
 
-The live run made 53 calls, about 32,500 tokens, with a 2.1 s median latency. The paid-tier-equivalent estimate is $0.0375; the actual billed cost is unknown. Details and the one miss are in `docs/EVALUATION.md`.
+That run made 53 calls with 0 errors, used about 33,000 tokens, and had a 2.1 s median latency. The paid-tier-equivalent estimate was $0.0375; the billed cost is unknown.
 
-That table predates Phase 4B. Two changes since then were measured offline only:
-- **Rule wording:** the rules now accept common alternative wording for confidentiality, dispute resolution, and IP. Rule-only risk precision went from 79% to 100% (19/19), with recall still 83%. The held-out contracts informed this change.
-- **Conflicting clauses:** a reported conflict must now cite both sides. Replaying the recorded answers through the new check fixes the one live miss and changes no other answer.
+**Other measured results (offline unless stated):**
 
-A Gemini and OpenRouter comparison on the five core cases ran on 2027-01-01.
-- Gemini passed 5/5, with a median latency of 3.1 s.
-- OpenRouter quality: **Not measured — network restricted**. This machine's network intercepts TLS to `openrouter.ai`, so every request was a connection failure, and connection failures are not scored as model errors.
+| Check | Result |
+| --- | --- |
+| Gemini vs OpenRouter, 5 core cases (1 Jan 2027, live, approved) | Gemini 5/5, median 3.1 s. OpenRouter: **not measured — network restricted** (the test network intercepts TLS to openrouter.ai; connection failures are not scored as model errors). |
+| Golden set, bundled samples | 31/31 |
+| Dev split, Phase 5 dataset (tuned against) | 13/13 |
+| Held-out split, Phase 5 dataset (measured once, not rerun) | 11/19, extractive |
+| Original dataset, extractive baseline today | 14/25 |
+| Replay of recorded live answers through the current verifier | 17/17 |
+| Automated tests | 186 passed (95 offline, 91 mocked provider tests), no network |
+| Browser acceptance, desktop, mobile, and hosted mode | 89/89 |
+| Hosted smoke test from a read-only Vercel-like bundle | 27/27 |
 
-Phase 5 (offline only, no live calls) added 8 synthetic contracts, split into dev and frozen held-out sets.
-- Dev: 11/13, with risk precision and recall of 100%, up from 7/13 and 38%/33%. Phase 6 retrieval changes (contract synonyms, no quoted headings, tighter sentence selection), tuned on dev only, took dev to 13/13. The held-out split was not rerun.
-- Held-out, measured once: 11/19 answers, with risk precision and recall of 100%, probably optimistic because the same author wrote the rules.
-- Original set, extractive: answer correctness 35%, up from 24%, and risk precision and recall of 100%.
-- Details are in `docs/EVALUATION.md`.
+Method, caveats, and every saved report: [docs/EVALUATION.md](docs/EVALUATION.md).
+
+## Run it locally
+
+Requires Python 3.14.
 
 ```bash
-python -m evaluation.provider_comparison          # dry run: plan only, no network
-python -m evaluation.provider_comparison --live   # needs both keys; free-only stays on
+git clone https://github.com/Sakshi-Badwaik/jurisavya-ai.git
+cd jurisavya-ai
+python3.14 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements-dev.txt
+python -m uvicorn app:app --reload
 ```
 
-## Cloud AI
+Open http://127.0.0.1:8000 (add `--port 8001` if 8000 is busy). The first start creates `data/jurisavya.db` and imports three fictional contracts. No key is needed. API docs are at `/docs`.
 
-Copy `.env.example` to `.env` only on your machine. Leave `AI_ENABLED=false` until you want live calls. Set `GEMINI_API_KEY`, `GEMINI_MODEL`, and `GEMINI_EMBEDDING_MODEL` together. A documented low-cost text model is `gemini-3.5-flash-lite`. A documented embedding model is `gemini-embedding-2` with `EMBEDDING_DIMENSIONS=768`. Add per-million prices (`GEMINI_INPUT_USD_PER_MILLION`, `GEMINI_OUTPUT_USD_PER_MILLION`, `GEMINI_EMBED_USD_PER_MILLION`) only after you check Google's current price card. If prices or token counts are missing, the app says cost is unknown instead of showing $0. Even when prices are set, the figure is a paid-tier-equivalent estimate, not a bill.
+### Optional cloud AI
 
-Existing documents are indexed on their first semantic question, or from the library with "Build index". Changing the embedding model or dimensions makes old vectors stale. "Re-index" rebuilds them atomically, so a failed rebuild keeps the previous vectors and the document.
+Copy `.env.example` to `.env` (never commit it) and fill in placeholders only when you want live calls:
 
-Do not send real client documents to a cloud model.
+```bash
+AI_ENABLED=true
+GEMINI_API_KEY=your-gemini-key
+GEMINI_MODEL=gemini-3.5-flash-lite
+GEMINI_EMBEDDING_MODEL=gemini-embedding-2
+EMBEDDING_DIMENSIONS=768
+# Optional OpenRouter generation
+OPENROUTER_API_KEY=your-openrouter-key
+OPENROUTER_FREE_ONLY=true
+```
 
-### OpenRouter and AI Model Studio
+Or leave `.env` alone and use **AI Model Studio** with your own key for one browser tab. Cost figures appear only if you add per-million prices after checking the provider's current price card.
 
-OpenRouter is an alternative generation provider. Gemini remains the default, and OpenRouter never embeds. With OpenRouter, evidence comes from Gemini semantic retrieval, when the administrator's Gemini embeddings are configured, or from local lexical ranking.
+### Tests and checks
 
-- **Free-only mode** is on by default (`OPENROUTER_FREE_ONLY=true`):
-  - Before a call: only `openrouter/free` and models ending in `:free` are allowed, and a `:free` model that OpenRouter lists with a price is rejected. Add-on suffixes such as `:online` are rejected, and requests never include fallback model lists, plugins, or web search.
-  - After a response: if OpenRouter reports a charge, or the serving model is not verified free, the answer is discarded.
-- **Keys:** the administrator's `OPENROUTER_API_KEY` is used only with `AI_ENABLED=true`. A key entered in the Studio stays in that tab's memory. It is sent in an `X-AI-Key` header with each AI request, used for that request only, and never written to SQLite, logs, browser storage, or URLs.
-- **Consent:** model discovery, the connection test, and Studio-routed questions send nothing until the consent box is ticked. The server also rejects Studio requests without the consent header.
-- **Failures:** if generation fails, you get a labeled extractive quote, and no other provider is tried. If Gemini embeddings fail, lexical retrieval is used only if you allowed it.
-- **Hosted mode:** the Studio and all of the above are off.
+```bash
+python -m pytest                          # offline and mocked, no network
+python -m evaluation.release_checks       # tests plus golden set, saves the record the app shows
+python scripts/hosted_bundle_smoke.py     # hosted mode from a read-only Vercel-like bundle
+python scripts/browser_acceptance.py      # headless Chrome, needs a local Google Chrome
+```
 
-To try it locally, open **AI Model Studio** in the sidebar:
-1. Choose OpenRouter and paste a key, or pick the administrator key.
-2. Tick consent, then press **Discover free models** and **Test connection**.
-3. Press **Activate**.
+Live evaluations never run automatically. They need keys, explicit approval, and `--live`.
 
-## Repository map
+## Deployment
 
-`app.py` is the FastAPI entrypoint. `routes/` exposes the API. `services/` parses, retrieves, and reviews. `database/` has SQLite for local mode and a read-only sample repository for the hosted demo. `sample_documents/` holds the three fictional contracts. `evaluation/` holds the golden set, the live dataset, the held-out contracts, saved reports, and the benchmark catalog (`benchmarks.py`). `scripts/browser_acceptance.py` is the browser check. `docs/` is the product write-up; `docs/RELEASE_CHECKLIST.md` is the pre-commit list.
+The public demo targets Vercel's native FastAPI support: `app.py` exposes `app`, `.python-version` is 3.14, and `vercel.json` only trims tests, docs, and scripts from the function bundle. Environment: `APP_MODE=hosted`, `AI_ENABLED=false`, no API keys, no database. Step-by-step runbook: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
-## Limits
+## Limitations
 
-No accounts, no multi-user workspaces, no contract comparison, no drafting, and no live legal research. Scanned documents are rejected because there is no OCR. The hosted demo does not remember a visitor after the tab closes.
+- A portfolio prototype, not a legal product. No claim of legal accuracy.
+- Evaluation sets are small, synthetic, and author-written; no human review has been recorded.
+- OpenRouter quality is unmeasured.
+- Lexical retrieval misses many paraphrases; rules miss clauses worded far from their patterns.
+- No accounts, multi-user workspaces, contract comparison, drafting, OCR, or legal research.
+- The hosted demo forgets everything when the tab closes.
+
+## Roadmap
+
+Next: a fresh held-out set written by someone other than the rule author, human review of a sample of answers, an OpenRouter comparison from an unrestricted network, and repeated live runs to measure variance. Commercial directions are hypotheses in [docs/ROADMAP.md](docs/ROADMAP.md).
+
+## Documentation
+
+| Document | What it covers |
+| --- | --- |
+| [Portfolio case study](docs/PORTFOLIO_CASE_STUDY.md) | The product story, decisions, results, and lessons |
+| [Product requirements](docs/PRD.md) | Personas, JTBD, requirements, acceptance criteria, metrics |
+| [Business case](docs/BUSINESS_CASE.md) | Positioning and monetization hypotheses, unit economics |
+| [Architecture](docs/ARCHITECTURE.md) and [Decisions](docs/DECISIONS.md) | How it works and why |
+| [Evaluation](docs/EVALUATION.md) | Datasets, methods, every measured result |
+| [Responsible AI](docs/RESPONSIBLE_AI.md) | Grounding, privacy, injection, human review, residual risks |
+| [Product experience](docs/PRODUCT_EXPERIENCE.md) | Design system and screens |
+| [Demo script](docs/DEMO_SCRIPT.md) | A three-minute walkthrough |
+| [Deployment](docs/DEPLOYMENT.md) and [Release checklist](docs/RELEASE_CHECKLIST.md) | Shipping the hosted demo |
+| [Roadmap](docs/ROADMAP.md) | What comes next |
+
+## How it was built
+
+I defined the product requirements, constraints, architecture preferences, prioritization, acceptance criteria, and release decisions as the AI product manager. Implementation was AI-assisted, using Cursor.

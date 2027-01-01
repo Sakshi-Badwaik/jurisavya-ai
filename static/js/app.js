@@ -917,9 +917,11 @@ async function renderIndex() {
     state.indexInfo = payload;
     state.index = Object.fromEntries(payload.documents.map((item) => [item.document_id, item]));
     const heading = el("h3", null, "Semantic index");
-    const text = payload.ai_enabled
-      ? `${payload.profile.model}, ${payload.profile.dimensions} dimensions. ${payload.note || ""}`
-      : "Cloud AI is off in .env, so nothing is embedded. Questions use local lexical retrieval. A Studio session can still use Gemini embeddings for questions in this tab.";
+    const text = hosted()
+      ? "The hosted demo builds no semantic index and calls no embedding model. Questions use local lexical retrieval over the bundled contracts. Semantic RAG with Gemini embeddings is available in the local version."
+      : payload.ai_enabled
+        ? `${payload.profile.model}, ${payload.profile.dimensions} dimensions. ${payload.note || ""}`
+        : "Cloud AI is off in .env, so nothing is embedded. Questions use local lexical retrieval. A Studio session can still use Gemini embeddings for questions in this tab.";
     host.replaceChildren(heading, el("p", "muted small", text));
     renderLibrary();
   } catch (error) {
@@ -2118,6 +2120,7 @@ async function init() {
       $("#hosted-library-note").classList.remove("hidden");
       $("#reset-demo").classList.remove("hidden");
     }
+    if (hosted()) $("#portfolio-banner").classList.remove("hidden");
     refreshModeText();
     await refreshDocuments();
     show("overview");

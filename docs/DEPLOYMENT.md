@@ -1,38 +1,178 @@
-# Deployment
+# Deployment runbook
 
-Do not deploy until the owner asks. This file is the checklist for a later Vercel project. The CLI is not required.
+This runbook publishes the hosted portfolio demo to Vercel. Pushing to GitHub and deploying each need the owner's explicit decision; nothing here runs automatically. The Vercel CLI is not needed.
 
-## What Vercel will run
+The hosted demo is extractive and rule-based only. It serves three bundled synthetic contracts, calls no AI model, accepts no uploads, and writes nothing to disk.
 
-Vercel's Python runtime detects FastAPI from `requirements.txt` and loads the `app` object in `app.py`. `.python-version` is `3.14`, which is one of the versions Vercel documents. No `vercel.json` is required for that entrypoint.
+## How Vercel runs this app
 
-The deploy bundle includes `templates/`, `static/`, and `sample_documents/`. Hosted mode reads those files and does not write `data/jurisavya.db`.
+Checked against Vercel's Python runtime and FastAPI documentation (last updated December 2026):
 
-## Settings to enter in the Vercel project
+- **Framework detection:** Vercel's native FastAPI support looks for an `app` object in an entrypoint such as `app.py` at the repository root. `app.py` defines `app = create_app()` at module level. No `api/` folder, adapter, or custom build command is needed.
+- **Python version:** `.python-version` contains `3.14`. Vercel supports 3.12 (its default), 3.13, 3.14, and 3.15, and reads `.python-version`.
+- **Dependencies:** Vercel installs `requirements.txt`. It lists ten pinned runtime packages only; `pytest` lives in `requirements-dev.txt`, which Vercel ignores. Every compiled dependency (`numpy`, `pydantic-core`, `lxml`, `markupsafe`) publishes a manylinux x86_64 wheel for Python 3.14, so nothing is compiled during the build.
+- **One function:** the whole app runs as a single Vercel Function. File paths are resolved from `app.py`'s folder (`settings.root`), which is also the project root inside the function.
+- **Static files stay inside the function.** `app.mount("/static", ...)` serves CSS and JavaScript. Because the app has a top-level HTTP middleware (it sets the Content-Security-Policy, `nosniff`, and `no-referrer` headers), Vercel does not move `static/` to its CDN, so those headers apply to every asset. `static/` must not be excluded.
+- **Bundle trimming:** Vercel bundles every file it can reach, with no tree-shaking, up to 500 MB. `vercel.json` excludes only development files from the function: `tests/`, `docs/` (including screenshots), `scripts/`, the dev and held-out evaluation datasets, `requirements-dev.txt`, `pytest.ini`, and `AGENTS.md`. They stay in the repository.
 
-Set these before the first production deploy:
+Kept in the function because hosted mode reads them at runtime: `templates/`, `static/`, `sample_documents/`, `prompts/`, `database/` (the read-only sample repository and schema), the evaluation modules, the golden and live datasets, and the saved reports in `evaluation/results/`. The hosted smoke test measured 84 of 139 repository files kept, about 1.2 MB before dependencies.
 
-- `APP_MODE=hosted`
-- `AI_ENABLED=false`
-- Leave `GEMINI_API_KEY` empty
+### Why hosted mode is safe to publish
 
-Vercel also sets `VERCEL` on its own. If `APP_MODE` is missing or wrongly set to `local`, the app still stays in hosted mode and still refuses uploads. Do not turn on public Gemini until access control and rate limits exist.
+Vercel sets `VERCEL=1` in every deployment. The app treats `VERCEL` or `APP_MODE=hosted` as hosted mode, and nothing can switch it back:
 
-## Steps
+- Cloud AI is off even if `AI_ENABLED=true` or a key is present in the environment.
+- `X-AI-*` request headers (provider, key, consent) are ignored, and AI Model Studio routes return 403.
+- Upload, delete, and index routes return 403 from the API, not only from hidden buttons.
+- The read-only sample repository replaces SQLite, so no database file is opened or created.
+- Feedback and activity counters live in the browser tab (`sessionStorage`); the server stores nothing.
+- The golden-set run uses an in-memory repository. Model Benchmarking and AI Analytics only read saved files; no live evaluation can start.
+- A "Portfolio demonstration" banner says answers are quoted extracts, not live LLM output, and that cloud AI and semantic RAG run locally.
 
-1. Push the GitHub repository only after a review of the diff. Confirm `.env`, `data/`, and `.venv/` are not in the commit.
-2. In Vercel, import `https://github.com/Sakshi-Badwaik/jurisavya-ai`.
-3. Framework preset: FastAPI. Root directory: the repository root. Do not set a custom build command.
-4. Add the environment variables above.
-5. Deploy and open the URL.
-6. Check that the three sample contracts load, a governing-law question quotes Delaware, and an upload returns 403.
-7. Check that the mode label reads "Hosted demo", AI Model Studio and the upload and Configure AI actions are absent, and delete and index calls return 403. `scripts/browser_acceptance.py` runs the same hosted checks locally (with `VERCEL=1` and a fake key that must be ignored); run it before pushing.
-8. Model Benchmarking and AI Analytics read only files in the bundle. They never start an evaluation.
+## Project configuration
 
-## What the public demo must show
+| Setting | Value |
+| --- | --- |
+| Project name | `jurisavya-ai` |
+| Git repository | `Sakshi-Badwaik/jurisavya-ai` |
+| Production branch | `main` |
+| Framework preset | FastAPI |
+| Root directory | `./` (repository root) |
+| Build command, output directory, install command | Leave empty (defaults) |
+| Python version | 3.14, from `.python-version` |
+| Environment variable | `APP_MODE=hosted` |
+| Environment variable | `AI_ENABLED=false` |
+| API keys | None. Do not add `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, or pricing variables. |
+| Database, storage, integrations | None |
 
-A banner that metrics are session-only, a reset control, no upload form, and the legal disclaimer. Session history disappears when the tab's session storage is cleared.
+## 1. Pre-deployment checks (local, no network)
 
-## What can go wrong
+From the repository root:
 
-A writable disk is not guaranteed. Any new feature that opens SQLite on import will break the demo. Keep writes behind `settings.hosted`.
+```bash
+source .venv/bin/activate
+git status --short                       # expect nothing, or only files you mean to commit
+git check-ignore .env data/jurisavya.db  # both paths must print
+node --check static/js/app.js
+python -m evaluation.release_checks      # pytest plus golden set; expect 186 passed, golden 31/31
+python scripts/hosted_bundle_smoke.py    # expect 27/27 and "server errors: none"
+python scripts/browser_acceptance.py     # optional, needs Google Chrome; expect 89/89
+```
+
+Then confirm that no secret is tracked. These commands print counts and file names, never values:
+
+```bash
+P='AIza[0-9A-Za-z_-]{35}|sk-or-v1-[0-9a-f]{64}|sk-[A-Za-z0-9_-]{40,}'
+git grep -c -E "$P" || echo "no key patterns in tracked files"
+git log -p --all | grep -c -E "$P"
+git ls-files | grep -E '(^|/)\.env$|\.db$|^data/|^\.venv/' || echo "no env, db, or venv files tracked"
+```
+
+Both key-pattern checks must report nothing (the history count must be 0). The tests contain readable fake keys such as `sk-or-v1-user-test-…`; they do not have the shape of a real key and are not matched.
+
+## 2. Verify the remote
+
+```bash
+git remote -v                  # expect https://github.com/Sakshi-Badwaik/jurisavya-ai.git
+git branch --show-current      # expect main
+git log --oneline -5
+git tag --list
+git config user.name           # expect the project-specific author for this repository
+```
+
+On GitHub, confirm that the repository `Sakshi-Badwaik/jurisavya-ai` exists. It can be private; Vercel can import private repositories once the Vercel GitHub app has access to it. If it does not exist yet, create it empty (no README, license, or `.gitignore`) so the first push does not conflict.
+
+## 3. Push (owner only)
+
+```bash
+git push -u origin main
+git push origin v1.0.0-rc.1
+```
+
+Check on GitHub that `.env`, `data/`, and `.venv/` are absent and that the README screenshots render.
+
+## 4. Import into Vercel (dashboard)
+
+1. Sign in at [vercel.com](https://vercel.com) and choose **Add New… → Project**.
+2. Under **Import Git Repository**, connect GitHub if asked, grant access to `Sakshi-Badwaik/jurisavya-ai` only, and press **Import**.
+3. **Project Name:** `jurisavya-ai`.
+4. **Framework Preset:** FastAPI. It should be detected automatically; select it if not.
+5. **Root Directory:** leave as `./`.
+6. **Build and Output Settings:** leave every override off.
+7. **Environment Variables:** add `APP_MODE` = `hosted` and `AI_ENABLED` = `false`. Add nothing else.
+8. Press **Deploy** and wait for the build to finish.
+9. After the first deploy, open **Settings → Git** and confirm the production branch is `main`.
+10. Open **Settings → Environment Variables** and confirm exactly two variables exist, both with the values above.
+
+## 5. Build troubleshooting
+
+| Symptom | Likely cause | Fix |
+| --- | --- | --- |
+| "No FastAPI entrypoint found" or a 404 for every path | Root directory is not the repository root, or `app.py` moved | Set Root Directory to `./`; keep `app = create_app()` at the top level of `app.py` |
+| Python version error | `.python-version` changed or Vercel's supported list changed | Keep `3.14`; check the current list in Vercel's Python runtime docs |
+| A package fails to install | A pin with no Linux wheel, or a dev package in `requirements.txt` | Keep runtime pins only; `tests/test_release_readiness.py` enforces the expected set |
+| `TemplateNotFound`, a missing CSS file, or a missing sample | `excludeFiles` matches a runtime path | Remove the pattern from `vercel.json`; the release-readiness test lists the paths that must stay |
+| 500 with "Read-only file system" or an SQLite error | New code writes to disk or opens SQLite in hosted mode | Keep writes behind `settings.hosted`; rerun `scripts/hosted_bundle_smoke.py`, which runs from a read-only copy |
+| Pages load without styling | Static assets blocked by the CSP or missing | Check the browser console; do not weaken the CSP with inline scripts or styles |
+| Function too large | Large files added to the repository | Add development-only paths to `excludeFiles`; the current bundle is about 1.2 MB before dependencies |
+
+Build logs are under the deployment's **Build Logs**, and request errors are under **Logs** in the project. The app never logs document text or keys.
+
+## 6. Post-deployment smoke tests
+
+Set `URL` to the deployment address (for example `https://jurisavya-ai.vercel.app`) and run:
+
+```bash
+URL=https://your-deployment.vercel.app
+curl -s "$URL/api/health"                                   # "mode":"hosted", "ai_enabled":false
+curl -s "$URL/api/config"                                   # studio_enabled, uploads_enabled, ai_enabled all false
+curl -s "$URL/api/documents" | grep -o '"id":"[^"]*"'       # the three sample ids
+curl -s -X POST "$URL/api/chat" -H 'Content-Type: application/json' \
+  -d '{"document_id":"sample-mutual-nda","question":"What is the governing law?"}'   # extractive, quotes Delaware, has citations
+curl -s -X POST "$URL/api/documents/sample-vendor-services/analyze"                # rule_based findings
+curl -s "$URL/api/evaluation/benchmarks" | head -c 300                              # saved results load
+curl -s "$URL/api/evaluation" | grep -o '"cases_passed":[0-9]*'                     # 31
+curl -sI "$URL/" | grep -i -E 'content-security-policy|x-content-type-options|referrer-policy'
+curl -sI "$URL/static/css/app.css" | grep -i content-security-policy
+```
+
+In a private browser window, check:
+
+- [ ] The mode label reads "Hosted demo · extractive" and the portfolio banner is visible.
+- [ ] The legal disclaimer is visible on every screen.
+- [ ] Overview, Legal Copilot, Document Library, Contract Intelligence, Risk Intelligence, AI Analytics, Model Benchmarking, and Responsible AI all open. AI Model Studio is absent.
+- [ ] A Copilot answer on the NDA quotes the governing-law clause and the citation expands.
+- [ ] "What is the weather on Mars?" returns Insufficient evidence.
+- [ ] Contract Intelligence and Risk Intelligence work on all three samples.
+- [ ] Model Benchmarking shows OpenRouter as "Not measured — network restricted".
+- [ ] The Library shows no upload area, delete button, or index button.
+- [ ] At 390 px width the menu works and nothing scrolls sideways.
+- [ ] The browser console shows no CSP errors.
+
+## 7. Hosted security verification
+
+Each request below must be refused or ignored even though it supplies a fake key and consent:
+
+```bash
+H=(-H 'Content-Type: application/json' -H 'X-AI-Provider: gemini' -H 'X-AI-Key: fake-not-a-key' -H 'X-AI-Consent: granted')
+curl -s -o /dev/null -w '%{http_code}\n' -X POST "$URL/api/ai/test" "${H[@]}" -d '{}'         # 403
+curl -s -o /dev/null -w '%{http_code}\n' -X POST "$URL/api/ai/models" "${H[@]}" -d '{}'       # 403
+curl -s -X POST "$URL/api/chat" "${H[@]}" \
+  -d '{"document_id":"sample-mutual-nda","question":"What is the governing law?"}' | grep -o '"mode_label":"[^"]*"'   # extractive
+curl -s -o /dev/null -w '%{http_code}\n' -X DELETE "$URL/api/documents/sample-mutual-nda"       # 403
+curl -s -o /dev/null -w '%{http_code}\n' -X POST "$URL/api/documents/sample-mutual-nda/index"   # 403
+curl -s -o /dev/null -w '%{http_code}\n' -X POST "$URL/api/documents/upload" -F 'file=@sample_documents/employment-agreement.txt'   # 403
+```
+
+Then confirm in the Vercel dashboard that the project has no API-key variables, no storage, and no database integration.
+
+## 8. Rollback and takedown
+
+- **Bad deployment:** open **Deployments**, choose the last good production deployment, and use **Instant Rollback** (or **Promote to Production**). This needs no new build.
+- **Bad commit:** `git revert <commit>` locally, rerun the checks in step 1, and push. Vercel deploys the revert.
+- **Exposed secret:** there should be none to expose. If a key is ever committed, revoke it at the provider first, then remove it from history and force-push only with the owner's decision.
+- **Take the demo offline:** in project settings, remove the production domain or delete the project. The GitHub repository is unaffected.
+
+## Before turning on anything more
+
+Public cloud AI, public uploads, and public bring-your-own-key stay off. Each would need authentication, rate limits, abuse controls, a retention policy, and a provider data agreement first.
